@@ -4,3 +4,4 @@ networkx>=3
 shapely>=2
 cairosvg>=2.7
 pillow
+pypdf

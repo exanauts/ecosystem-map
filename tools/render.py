@@ -84,7 +84,8 @@ def load(cfg_path, inv_path):
         tier = c.get("tier") or (1 if s >= 150 else 2 if s >= 40 else 3 if s >= 5 else 4)
         pk[name] = dict(name=name, label=c.get("label", name), region=c["region"], kind=c.get("kind", "town"),
                         tier=tier, status=status, note=c.get("note") or p["description"], at=c.get("at"),
-                        repo=p["repo"], per_day=(p.get("activity") or {}).get("per_day", 0.0),
+                        repo=p["repo"], url=p.get("url", f"https://github.com/{p['repo']}") +
+                        (f"/tree/HEAD/{p['subdir']}" if p.get("subdir") else ""), per_day=(p.get("activity") or {}).get("per_day", 0.0),
                         heat=None if p.get("activity") is None else sum(p["activity"]["per_day"] >= t
                                  for t in cfg.get("activity", {}).get("levels", [0.05, 0.2, 0.5, 1, 2])))
     alias = cfg.get("aliases", {})
@@ -573,11 +574,11 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
         p = pk[n]; x, y = pos[n]; s = TIER_SIZE[p["tier"]]; f = TIER_FONT[p["tier"]]
         r = s * (0.62 + 0.06 * (p["heat"] or 0))
         glow = "" if p["heat"] is None else f'<ellipse cx="{x:.1f}" cy="{y - s * .32:.1f}" rx="{r * 1.15:.1f}" ry="{r:.1f}" fill="url(#heat{p["heat"]})"/>'
-        o.append(f'<g><title>{escape(p["repo"])}: {p["per_day"]:.2f} commits/day</title>{glow}{icon(p["kind"], x, y, s, p["status"])}')
+        o.append(f'<a xlink:href="{escape(p["url"])}" target="_blank"><g><title>{escape(p["repo"])}: {p["per_day"]:.2f} commits/day</title>{glow}{icon(p["kind"], x, y, s, p["status"])}')
         o.append(text(x, y + f + 2, display_label(p), f, "sc halo"))
         for i, ln in enumerate(note_lines(p)):
             o.append(text(x, y + f + 7.5 + i * 4.6, ln, 4.1, "it halo", extra='opacity=".9"'))
-        o.append("</g>")
+        o.append("</g></a>")
     o += cartouche(cfg, W), legend(W, H, cfg.get("activity", {}).get("levels", [0.05, 0.2, 0.5, 1, 2])), compass(80, H - 95), footer(cfg, W, H)
     o.append(f'<image x="0" y="0" width="{W}" height="{H}" preserveAspectRatio="none" xlink:href="data:image/png;base64,{ov}"/>')
     o.append(f'<rect x="18" y="18" width="{W - 36}" height="{H - 36}" fill="none" stroke="{INK}" stroke-width="2.2"/>'
@@ -653,6 +654,20 @@ def footer(cfg, W, H):
     return text(W / 2, H - 30, f"Charted {datetime.date.today():%d %B %Y} from {srcs} · github.com/exanauts/ecosystem-map", 5, "it", extra='opacity=".8"')
 
 
+def add_links(pdf_path, pk, pos, H):
+    """cairosvg drops <a> links, so add a PDF link annotation over each town."""
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.annotations import Link
+    k = 72 / 25.4
+    w = PdfWriter(clone_from=PdfReader(pdf_path))
+    for n, (x, y) in pos.items():
+        p = pk[n]; sz, f = TIER_SIZE[p["tier"]], TIER_FONT[p["tier"]]
+        hw = max(sz * 0.6, label_w(p) / 2)
+        x0, x1, top, bot = x - hw, x + hw, y - sz * 0.8, y + f + 4
+        w.add_annotation(0, Link(rect=(x0 * k, (H - bot) * k, x1 * k, (H - top) * k), url=p["url"]))
+    w.write(pdf_path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="data/ecosystem.yaml")
@@ -674,6 +689,7 @@ def main():
     cairosvg.svg2png(bytestring=svg.encode(), write_to=str(out / "map.png"), dpi=a.png_dpi)
     if not a.no_pdf:
         cairosvg.svg2pdf(bytestring=svg.encode(), write_to=str(out / "map.pdf"))
+        add_links(out / "map.pdf", pk, pos, H)
     print(f"{len(pk)} packages, {g.number_of_edges()} roads -> {out}/map.svg")
 
 
