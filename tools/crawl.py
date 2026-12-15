@@ -89,6 +89,8 @@ def main():
                 if not name:
                     continue
                 sub = str(Path(rel).parent)
+                if name in pkgs and pkgs[name]["pushed"] >= r["pushed_at"][:10]:
+                    continue  # same name in two repos: keep the most recently pushed
                 pkgs[name] = dict(meta(r), name=name, subdir="" if sub == "." else sub,
                                   version=t.get("version"), deps=sorted(t.get("deps", {})),
                                   weakdeps=sorted(t.get("weakdeps", {})))

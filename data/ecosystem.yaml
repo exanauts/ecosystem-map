@@ -7,7 +7,11 @@
 #   kind    icon: citadel | castle | town | village | forge | outpost | port | arena | bridge | tower
 #   tier    1 (capital) .. 4 (hamlet); default comes from GitHub stars
 #   hidden  true to leave it off the map (internal helpers, per-arch builds, ...)
-#   status  active | dormant | ruins; default from last push and `archived`
+#   status  active | dormant | ruins | legacy; default from last push and `archived`.
+#           ruins: abandoned but historically important. legacy: maintained, not developed.
+#
+# What goes on the map: packages that are active, or an important piece of the
+# stack. Dormant packages that are neither get `hidden: true`.
 #   label   display name (default: package name)
 #   note    one-line flavour text for the poster (default: repo description)
 
@@ -59,8 +63,8 @@ kingdoms:
 packages:
   # ── Modeling Plains ────────────────────────────────────────────────
   ExaModels:             {region: modeling, kind: citadel, tier: 1}
-  ExaModelsCompiler:     {region: modeling, kind: forge}
-  ExaModelsIO:           {region: modeling, kind: port}
+  ExaModelsCompiler:     {region: modeling, kind: forge, note: "Ahead-of-time compiled ExaModels"}
+  ExaModelsIO:           {region: modeling, kind: port, note: "Reading and writing ExaModels"}
   ExaModelsAMPL:         {region: modeling, kind: port}
   ExaModelsSIF:          {region: modeling, kind: port}
   ExaModelsCollocation:  {region: modeling, kind: town}
@@ -68,67 +72,67 @@ packages:
   NLPModelsExtensions:   {region: modeling, kind: bridge}
   ParametricNLPModels:   {region: modeling, kind: village}
   MPCCModels:            {region: modeling, kind: village}
-  DynamicNLPModels:      {region: modeling, kind: village}
-  BlockNLPModels:        {region: modeling, kind: village}
-  TorchNLPModels:        {region: modeling, kind: bridge}
+  DynamicNLPModels:      {hidden: true}
+  BlockNLPModels:        {hidden: true}
+  TorchNLPModels:        {hidden: true}
   CNLPLib:               {region: modeling, kind: port}
   libMad:                {region: modeling, kind: port, note: "C library for MadNLP and CCOpt, used from CasADi"}
   BundleDepot:           {hidden: true}
 
   # ── Solver Highlands ───────────────────────────────────────────────
   MadNLP:                {region: solvers, kind: citadel, tier: 1}
-  MadNLPCore:            {region: solvers, kind: castle, tier: 2}
+  MadNLPCore:            {region: solvers, kind: castle, tier: 2, note: "The interior-point algorithm at MadNLP's heart"}
   MadIPM:                {region: solvers, kind: castle, tier: 2}
   MadNCL:                {region: solvers, kind: castle}
-  CCOpt:                 {region: solvers, kind: castle}
+  CCOpt:                 {region: solvers, kind: castle, note: "Solver for programs with complementarity constraints"}
   MadTrust:              {region: solvers, kind: castle}
   HybridKKT:             {region: solvers, kind: tower}
   MadDiff:               {region: solvers, kind: tower}
-  MadNLPGraph:           {region: solvers, kind: tower}
-  SqpSolver:             {region: solvers, kind: castle}
-  ActiveSetMethods:      {region: solvers, kind: castle}
-  Simplex:               {region: solvers, kind: castle}
-  ExaTron:               {region: solvers, kind: castle}
-  ExaAdmm:               {region: solvers, kind: castle}
-  ProxAL:                {region: solvers, kind: castle}
-  Argos:                 {region: solvers, kind: castle}
-  BlockNLPAlgorithms:    {region: solvers, kind: tower}
-  Hiop:                  {region: solvers, kind: bridge}
+  MadNLPGraph:           {hidden: true}
+  SqpSolver:             {region: solvers, kind: castle, status: ruins}
+  ActiveSetMethods:      {hidden: true}
+  Simplex:               {region: solvers, kind: castle, status: ruins}
+  ExaTron:               {region: solvers, kind: castle, status: ruins}
+  ExaAdmm:               {region: solvers, kind: castle, status: ruins}
+  ProxAL:                {region: solvers, kind: castle, status: ruins}
+  Argos:                 {region: solvers, kind: castle, status: ruins}
+  BlockNLPAlgorithms:    {hidden: true}
+  Hiop:                  {hidden: true}
 
   # ── Linear Algebra Forges ──────────────────────────────────────────
-  MadCore:               {region: linalg, kind: citadel, tier: 2}
+  MadCore:               {region: linalg, kind: citadel, tier: 2, note: "Shared core of the Mad solvers"}
   SparseDirectSolver:    {region: linalg, kind: forge, tier: 2}
   CUDSS:                 {region: linalg, kind: forge, tier: 2}
-  CUSOLVERRF:            {region: linalg, kind: forge}
-  BlockDSS:              {region: linalg, kind: forge}
-  SchurDecomposition:    {region: linalg, kind: forge}
-  ColPack:               {region: linalg, kind: forge}
-  CuMadNLP:              {region: linalg, kind: outpost, label: "CuMadNLP (CUDA)"}
-  RocMadNLP:             {region: linalg, kind: outpost, label: "RocMadNLP (AMD)"}
-  OneMadNLP:             {region: linalg, kind: outpost, label: "OneMadNLP (Intel)"}
-  MtlMadNLP:             {region: linalg, kind: outpost, label: "MtlMadNLP (Apple)"}
-  MadCoreCUDA:           {region: linalg, kind: outpost}
-  MadCoreAMDGPU:         {region: linalg, kind: outpost}
-  MadCoreOneAPI:         {region: linalg, kind: outpost}
-  MadCoreGPUArrays:      {region: linalg, kind: outpost}
-  MadCoreKernelAbstractions: {region: linalg, kind: outpost}
-  MadCoreHSL:            {region: linalg, kind: outpost}
-  MadCoreSuiteSparse:    {region: linalg, kind: outpost}
-  MadCorePardiso:        {region: linalg, kind: outpost}
-  MadCoreLDLFactorizations: {region: linalg, kind: outpost}
+  CUSOLVERRF:            {hidden: true}
+  BlockDSS:              {hidden: true}
+  SchurDecomposition:    {hidden: true}
+  ColPack:               {hidden: true}
+  CuMadNLP:              {region: linalg, kind: outpost, label: "CuMadNLP (CUDA)", note: "MadNLP on NVIDIA GPUs"}
+  RocMadNLP:             {region: linalg, kind: outpost, label: "RocMadNLP (AMD)", note: "MadNLP on AMD GPUs"}
+  OneMadNLP:             {region: linalg, kind: outpost, label: "OneMadNLP (Intel)", note: "MadNLP on Intel GPUs"}
+  MtlMadNLP:             {region: linalg, kind: outpost, label: "MtlMadNLP (Apple)", note: "MadNLP on Apple silicon"}
+  MadCoreCUDA:           {hidden: true}
+  MadCoreAMDGPU:         {hidden: true}
+  MadCoreOneAPI:         {hidden: true}
+  MadCoreGPUArrays:      {hidden: true}
+  MadCoreKernelAbstractions: {hidden: true}
+  MadCoreHSL:            {hidden: true}
+  MadCoreSuiteSparse:    {hidden: true}
+  MadCorePardiso:        {hidden: true}
+  MadCoreLDLFactorizations: {hidden: true}
 
   # ── Power Grid Coast ───────────────────────────────────────────────
   ExaModelsPower:        {region: power, kind: castle, tier: 2}
-  ExaPF:                 {region: power, kind: castle, tier: 2}
+  ExaPF:                 {region: power, kind: castle, tier: 2, status: legacy, note: "The old fortress: still garrisoned, no longer expanding"}
   ExaPowerIO:            {region: power, kind: port}
-  PowerParsers:          {region: power, kind: port}
-  BlockPowerFlow:        {region: power, kind: village}
-  ExaComDecOPF:          {region: power, kind: village}
-  CLSDyn:                {region: power, kind: village}
-  Aesop:                 {region: power, kind: village}
-  acopf:                 {region: power, kind: village}
-  EmpowerGPU:            {region: power, kind: town, label: "empower"}
-  BatchHessian:          {region: power, kind: village}
+  PowerParsers:          {hidden: true}
+  BlockPowerFlow:        {hidden: true}
+  ExaComDecOPF:          {hidden: true}
+  CLSDyn:                {hidden: true}
+  Aesop:                 {hidden: true}
+  acopf:                 {hidden: true}
+  EmpowerGPU:            {region: power, kind: town, label: "empower", note: "ACOPF solved in one command"}
+  BatchHessian:          {hidden: true}
   PFKernels:             {hidden: true}
   EmpowerKernels70:      {hidden: true}
   EmpowerKernels75:      {hidden: true}
@@ -149,7 +153,7 @@ packages:
   LuksanVlcekBenchmark:  {region: bench, kind: arena}
   ExaCUTEst:             {region: bench, kind: arena}
   ExaMittelmann:         {region: bench, kind: arena}
-  MIPLIB:                {region: bench, kind: arena}
+  MIPLIB:                {hidden: true}
   BenchmarkReport:       {region: bench, kind: tower}
   MadNLPTests:           {hidden: true}
   BenchmarkFormat:       {hidden: true}
@@ -159,7 +163,7 @@ packages:
   # ── Frontier ───────────────────────────────────────────────────────
   NonparametricVecchia:  {region: frontier, kind: town}
   CompressedSensingIPM:  {region: frontier, kind: town}
-  MathOptEnzyme:         {region: frontier, kind: bridge}
+  MathOptEnzyme:         {hidden: true}
   ExaTronKernels:        {hidden: true}
 
 # Non-stdlib deps too common or too small to draw (tooling, file formats).

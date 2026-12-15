@@ -27,7 +27,13 @@ bad = sorted(n for n, c in cur.items() if not c.get("hidden") and c.get("region"
 ext = Counter(d for n, p in inv.items() if not cur.get(n, {}).get("hidden")
               for d in p["deps"] if d not in inv and d not in known_ext and d not in IGNORE)
 
-for title, items in [("Uncurated packages", new), ("Curated but not found", gone), ("Bad region", bad)]:
+import datetime
+days = cfg.get("status_rules", {}).get("dormant_after_days", 365)
+today = datetime.date.today()
+stale = sorted(n for n, c in cur.items() if n in inv and not c.get("hidden") and "status" not in c
+               and (today - datetime.date.fromisoformat(inv[n]["pushed"])).days > days)
+
+for title, items in [("Now dormant: hide, or mark ruins/legacy", stale), ("Uncurated packages", new), ("Curated but not found", gone), ("Bad region", bad)]:
     if items:
         print(f"## {title}\n" + "\n".join(f"- {i} ({inv[i]['repo']})" if i in inv else f"- {i}" for i in items) + "\n")
 common = [f"{d} ({c})" for d, c in ext.most_common() if c >= 3]

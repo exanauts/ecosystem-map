@@ -12,14 +12,23 @@ the edges as foreign kingdoms.
 | `data/ecosystem.yaml` | hand | Sources to crawl, regions, kingdoms, and how each package is drawn |
 | `data/inventory.json` | `tools/crawl.py` | Every Julia package found in the sources, with repo metadata and deps |
 | `tools/check.py` | | Lists crawled packages that `ecosystem.yaml` does not curate yet |
+| `tools/render.py` | | Lays out and draws the poster: `build/map.svg`, `map.pdf`, `map.png`, `layout.json` |
+| `fonts/` | | IM FELL English and Cinzel Decorative (SIL OFL); install them before rendering |
 
 ```sh
 pip install -r requirements.txt
 python tools/crawl.py      # needs the gh CLI, logged in or with GH_TOKEN
 python tools/check.py      # exit 1 if a new package needs a region
+cp fonts/*.ttf ~/.fonts/ && fc-cache -f   # once
+python tools/render.py     # A0 poster in build/
 ```
+
+The layout is a deterministic force simulation seeded from the region
+positions. To fix a town or region in place, give it `at: [x, y]` (millimetres
+from the top-left corner) in `ecosystem.yaml`; `build/layout.json` has the
+current positions to copy from.
 
 To add a package from outside the orgs, list its repo under `sources.repos`.
 To add a package to the map, give it a `region` and `kind` under `packages`.
 
-Rendering to SVG/PDF and the scheduled regeneration workflow are next.
+The scheduled regeneration workflow is next.

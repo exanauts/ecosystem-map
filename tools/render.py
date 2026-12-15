@@ -1,0 +1,601 @@
+#!/usr/bin/env python3
+"""Render data/ecosystem.yaml + data/inventory.json into an A0 poster.
+
+    python tools/render.py [--out build] [--png-dpi 40]
+
+Writes build/map.svg, build/map.pdf, build/map.png and build/layout.json.
+Units are millimetres throughout. Layout is a deterministic force simulation;
+pin any package or region with `at: [x, y]` in ecosystem.yaml.
+"""
+import argparse, base64, datetime, io, json, math, random
+from html import escape
+from pathlib import Path
+
+import networkx as nx
+import numpy as np
+import yaml
+from shapely.geometry import MultiPoint, Point, Polygon, MultiPolygon, LineString
+from shapely.ops import unary_union, voronoi_diagram
+
+SIZES = {"A0": (1189, 841), "A1": (841, 594)}
+INK, INK2 = "#3b2a1a", "#6b4f33"
+TERRAIN = {  # fill, glyph
+    "grassland": ("#d3d9a2", "grass"), "mountains": ("#cdbb98", "mountain"),
+    "volcanic": ("#cfa58b", "volcano"), "coast": ("#bdd3b5", "grass"),
+    "desert": ("#e8d6a2", "dune"), "forest": ("#a8c18c", "tree"),
+}
+DEFAULT_REGION_AT = {"modeling": (310, 330), "solvers": (600, 330), "linalg": (900, 320),
+                     "power": (850, 610), "bench": (340, 620), "frontier": (600, 620)}
+DEFAULT_KINGDOM_AT = {"jump": (75, 330), "jso": (150, 95), "gpu": (1115, 300),
+                      "classic": (1040, 95), "enzyme": (75, 560), "mpi": (1115, 560)}
+TIER_SIZE = {1: 42, 2: 30, 3: 21, 4: 16}
+TIER_FONT = {1: 17, 2: 12.5, 3: 9, 4: 7.5}
+KIND_NAMES = {"citadel": "Capital: a core package", "castle": "Solver", "town": "Package",
+              "village": "Small package", "forge": "Linear solver / kernels", "outpost": "Hardware backend",
+              "port": "File format or language gateway", "arena": "Benchmark set", "bridge": "Interface to another ecosystem",
+              "tower": "Tool or research add-on"}
+
+
+# ───────────────────────────── data ─────────────────────────────
+
+def load(cfg_path, inv_path):
+    cfg = yaml.safe_load(open(cfg_path))
+    inv = json.load(open(inv_path))
+    rules = cfg.get("status_rules", {})
+    today = datetime.date.today()
+    pk = {}
+    for name, c in cfg["packages"].items():
+        if c.get("hidden") or name not in inv:
+            continue
+        p = inv[name]
+        age = (today - datetime.date.fromisoformat(p["pushed"])).days
+        status = c.get("status") or ("ruins" if p["archived"] or age > rules.get("ruins_after_days", 1095)
+                                     else "dormant" if age > rules.get("dormant_after_days", 365) else "active")
+        s = p["stars"]
+        tier = c.get("tier") or (1 if s >= 150 else 2 if s >= 40 else 3 if s >= 5 else 4)
+        pk[name] = dict(name=name, label=c.get("label", name), region=c["region"], kind=c.get("kind", "town"),
+                        tier=tier, status=status, note=c.get("note") or p["description"], at=c.get("at"),
+                        repo=p["repo"])
+    alias = cfg.get("aliases", {})
+    km = {m: k for k, d in cfg["kingdoms"].items() for m in d["match"]}
+    g = nx.DiGraph()
+    g.add_nodes_from(pk)
+    g.add_nodes_from("K:" + k for k in cfg["kingdoms"])
+    for n in pk:
+        for d in inv[n]["deps"] + inv[n]["weakdeps"]:
+            d = alias.get(d, d)
+            if d in pk and d != n:
+                g.add_edge(n, d)
+            elif d in km:
+                g.add_edge(n, "K:" + km[d])
+    if not nx.is_directed_acyclic_graph(g):
+        g.remove_edges_from(nx.find_cycle(g))
+    full = g.copy()
+    g = nx.transitive_reduction(g)
+    return cfg, pk, g, full
+
+
+# ───────────────────────────── layout ─────────────────────────────
+
+def label_w(p):
+    return 0.62 * TIER_FONT[p["tier"]] * (len(p["label"]) + (9 if p["status"] in ("ruins", "legacy") else 0))
+
+
+def note_lines(p):
+    lines = wrap(p["note"], 40)
+    if len(lines) > 2:
+        lines = lines[:2]
+        lines[1] = lines[1].rstrip(".,;:") + "…"
+    return lines
+
+
+def note_w(p):
+    return max((0.42 * 4.1 * len(l) for l in note_lines(p)), default=0)
+
+
+def layout(cfg, pk, g, W, H, seed=7):
+    rng = np.random.default_rng(seed)
+    rat = {r: tuple(c.get("at") or DEFAULT_REGION_AT.get(r, (W / 2, H / 2))) for r, c in cfg["regions"].items()}
+    names = sorted(pk)
+    idx = {n: i for i, n in enumerate(names)}
+    X = np.array([rat[pk[n]["region"]] for n in names], float) + rng.normal(0, 25, (len(names), 2))
+    pinned = np.array([pk[n]["at"] is not None for n in names])
+    for n in names:
+        if pk[n]["at"]:
+            X[idx[n]] = pk[n]["at"]
+    cen = np.array([rat[pk[n]["region"]] for n in names], float)
+    # footprint box around each town: icon above the anchor, label and note below
+    top, bot, hw = [], [], []
+    for n in names:
+        p = pk[n]; sz, f = TIER_SIZE[p["tier"]], TIER_FONT[p["tier"]]
+        top.append(sz * 0.8 + 4); bot.append(f + 17)
+        hw.append(max(sz * 0.6, label_w(p) / 2, note_w(p) / 2) + 5)
+    top, bot, hw = map(np.array, (top, bot, hw))
+    off = (bot - top) / 2   # box centre relative to anchor
+    hh = (top + bot) / 2
+    for r, (x, y) in rat.items():  # region names repel towns too
+        names.append("R:" + r); idx["R:" + r] = len(names) - 1
+        X = np.vstack([X, [x, y]]); cen = np.vstack([cen, [x, y]]); pinned = np.append(pinned, True)
+        hw = np.append(hw, 6.4 * len(cfg["regions"][r]["label"]) + 8); hh = np.append(hh, 15); off = np.append(off, -1)
+    und = g.to_undirected()
+    E = [(idx[a], idx[b], pk[a]["region"] == pk[b]["region"]) for a, b in und.edges() if a in idx and b in idx]
+    for it in range(1500):
+        F = np.zeros_like(X)
+        C = X + np.c_[np.zeros(len(X)), off]
+        d = C[:, None, :] - C[None, :, :]
+        ox = hw[:, None] + hw[None, :] - np.abs(d[..., 0])
+        oy = hh[:, None] + hh[None, :] - np.abs(d[..., 1])
+        ov = (ox > 0) & (oy > 0)
+        np.fill_diagonal(ov, False)
+        push_x = np.where(ov & (ox < oy * 1.6), np.sign(d[..., 0] + 1e-9) * ox, 0)
+        push_y = np.where(ov & ~(ox < oy * 1.6), np.sign(d[..., 1] + 1e-9) * oy, 0)
+        wgt = np.where(pinned[None, :], 0.6, 0.25)
+        F[:, 0] += (wgt * push_x).sum(1)
+        F[:, 1] += (wgt * push_y).sum(1)
+        if it > 1100:  # final phase: only resolve overlaps
+            F[pinned] = 0
+            X += np.clip(F, -6, 6)
+            X[:, 0] = np.clip(X[:, 0], 170, W - 170)
+            X[:, 1] = np.clip(X[:, 1], 175, H - 80)
+            continue
+        for i, j, same in E:
+            v = X[j] - X[i]
+            k = 0.004 if same else 0.0005
+            F[i] += k * v
+            F[j] -= k * v
+        F += 0.006 * (cen - X)
+        F[pinned] = 0
+        X += np.clip(F, -6, 6)
+        X[:, 0] = np.clip(X[:, 0], 170, W - 170)
+        X[:, 1] = np.clip(X[:, 1], 175, H - 80)
+    return {n: (float(X[idx[n], 0]), float(X[idx[n], 1])) for n in names if not n.startswith("R:")}, rat
+
+
+# ───────────────────────────── geometry ─────────────────────────────
+
+def roughen(geom, rng, amp=5.0, step=2.5):
+    def ring(coords):
+        ls = LineString(coords)
+        n = max(int(ls.length / step), 12)
+        pts = [ls.interpolate(i / n, normalized=True) for i in range(n)]
+        ph = rng.uniform(0, 2 * np.pi, 6)
+        out = []
+        for i, p in enumerate(pts):
+            t = 2 * np.pi * i / n
+            q = pts[(i + 1) % n]
+            nx_, ny_ = q.y - p.y, -(q.x - p.x)
+            L = math.hypot(nx_, ny_) or 1
+            off = sum(math.sin(f * t * (ls.length / 300) * 6 + ph[k]) / f for k, f in enumerate([1, 2.3, 4.1, 7.7, 13.3, 23.1]))
+            off += rng.normal(0, 0.25)
+            out.append((p.x + amp * off * nx_ / L * 0.6, p.y + amp * off * ny_ / L * 0.6))
+        return out
+    polys = geom.geoms if isinstance(geom, MultiPolygon) else [geom]
+    res = [Polygon(ring(p.exterior.coords), [ring(h.coords) for h in p.interiors]).buffer(0) for p in polys]
+    return unary_union(res)
+
+
+def path_d(geom):
+    polys = geom.geoms if hasattr(geom, "geoms") else [geom]
+    out = []
+    for p in polys:
+        if p.is_empty or not hasattr(p, "exterior"):
+            continue
+        for r in [p.exterior, *p.interiors]:
+            c = list(r.coords)
+            out.append("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in c) + "Z")
+    return " ".join(out)
+
+
+def land(cfg, pk, pos, rat, W, H, rng):
+    blobs, pts, lab = [], [], []
+    for n, (x, y) in pos.items():
+        r = TIER_SIZE[pk[n]["tier"]]
+        blobs.append(Point(x, y).buffer(r + 38).union(
+            Polygon([(x - label_w(pk[n]) / 2 - 20, y - r - 10), (x + label_w(pk[n]) / 2 + 20, y - r - 10),
+                     (x + label_w(pk[n]) / 2 + 20, y + r + 38), (x - label_w(pk[n]) / 2 - 20, y + r + 38)])))
+        pts.append((x, y)); lab.append(pk[n]["region"])
+    for r, (x, y) in rat.items():
+        blobs.append(Point(x, y).buffer(85))
+        for a in np.linspace(0, 2 * np.pi, 8, endpoint=False):
+            pts.append((x + 60 * math.cos(a), y + 60 * math.sin(a))); lab.append(r)
+    cont = unary_union(blobs).buffer(30).buffer(-25)
+    cont = roughen(cont, rng, amp=9, step=3)
+    frame = Polygon([(25, 25), (W - 25, 25), (W - 25, H - 25), (25, H - 25)])
+    cont = cont.intersection(frame.buffer(-20))
+    kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
+    furniture = [Point(p).buffer(48) for p in kat.values()]
+    furniture += [Polygon([(W - 345, H - 205), (W - 20, H - 205), (W - 20, H - 20), (W - 345, H - 20)]).buffer(10),  # legend
+                  Point(80, H - 95).buffer(55),  # compass
+                  Polygon([(W / 2 - 245, 20), (W / 2 + 245, 20), (W / 2 + 245, 140), (W / 2 - 245, 140)]).buffer(8)]  # title
+    cont = cont.difference(unary_union(furniture))
+    cont = max(getattr(cont, "geoms", [cont]), key=lambda g: g.area) if cont.geom_type == "MultiPolygon" else cont
+    vor = voronoi_diagram(MultiPoint(pts), envelope=frame.buffer(200))
+    cells = {r: [] for r in rat}
+    for cell in vor.geoms:
+        for i, p in enumerate(pts):
+            if cell.contains(Point(p)):
+                cells[lab[i]].append(cell)
+                break
+    regions = {r: unary_union(c).intersection(cont) for r, c in cells.items()}
+    return cont, regions
+
+
+# ───────────────────────────── textures ─────────────────────────────
+
+def noise(h, w, rng, octaves=6):
+    out = np.zeros((h, w))
+    for o in range(octaves):
+        s = 2 ** (o + 2)
+        g = rng.random((s + 1, s + 1))
+        ys, xs = np.linspace(0, s, h), np.linspace(0, s, w)
+        y0, x0 = ys.astype(int).clip(0, s - 1), xs.astype(int).clip(0, s - 1)
+        fy, fx = (ys - y0)[:, None], (xs - x0)[None, :]
+        fy, fx = fy * fy * (3 - 2 * fy), fx * fx * (3 - 2 * fx)
+        a = g[y0][:, x0] * (1 - fx) + g[y0][:, x0 + 1] * fx
+        b = g[y0 + 1][:, x0] * (1 - fx) + g[y0 + 1][:, x0 + 1] * fx
+        out += (a * (1 - fy) + b * fy) / 2 ** o
+    return (out - out.min()) / (out.max() - out.min())
+
+
+def png_b64(rgba):
+    import zlib, struct
+    h, w, _ = rgba.shape
+    raw = b"".join(b"\x00" + rgba[y].tobytes() for y in range(h))
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + \
+        chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    return base64.b64encode(png).decode()
+
+
+def textures(W, H, rng, scale=1.0):
+    w, h = int(W * scale), int(H * scale)
+    n = noise(h, w, rng) * 0.7 + noise(h, w, rng, 3) * 0.3
+    yy, xx = np.mgrid[0:h, 0:w]
+    edge = np.minimum.reduce([xx, yy, w - 1 - xx, h - 1 - yy]) / (min(w, h) * 0.18)
+    vig = np.clip(1 - edge, 0, 1) ** 1.6
+    base = np.array([243, 228, 193]); dark = np.array([196, 160, 110])
+    t = np.clip(0.35 * n + 0.65 * vig * (0.6 + 0.4 * n), 0, 1)[..., None]
+    rgb = base * (1 - t) + dark * t
+    bg = np.dstack([rgb, np.full((h, w), 255)]).astype(np.uint8)
+    grain = noise(h, w, rng, 7)
+    a = (np.clip(grain - 0.45, 0, 1) * 90 + vig * 70).astype(np.uint8)
+    ov = np.dstack([np.full((h, w), 110), np.full((h, w), 80), np.full((h, w), 45), a]).astype(np.uint8)
+    return png_b64(bg), png_b64(ov)
+
+
+# ───────────────────────────── glyphs ─────────────────────────────
+
+def glyph(kind, x, y, s, rng):
+    """Terrain decoration centred at (x, y), size s."""
+    c = INK2
+    if kind == "mountain":
+        h = s * rng.uniform(0.8, 1.2)
+        return (f'<path d="M{x - s:.1f},{y:.1f} L{x - s * .15:.1f},{y - h:.1f} L{x + s:.1f},{y:.1f}" fill="#e2d3b0" stroke="{c}" stroke-width=".6"/>'
+                f'<path d="M{x - s * .15:.1f},{y - h:.1f} L{x + s * .1:.1f},{y - h * .45:.1f} L{x - s * .05:.1f},{y - h * .3:.1f} L{x + s * .2:.1f},{y:.1f}" fill="none" stroke="{c}" stroke-width=".4"/>'
+                f'<path d="M{x - s * .15:.1f},{y - h:.1f} L{x + s:.1f},{y:.1f} L{x + s * .2:.1f},{y:.1f}Z" fill="{c}" opacity=".18"/>')
+    if kind == "volcano":
+        h = s * 0.9
+        return (f'<path d="M{x - s:.1f},{y:.1f} L{x - s * .25:.1f},{y - h:.1f} L{x + s * .25:.1f},{y - h:.1f} L{x + s:.1f},{y:.1f}" fill="#d9b99a" stroke="{c}" stroke-width=".6"/>'
+                f'<path d="M{x - s * .25:.1f},{y - h:.1f} Q{x:.1f},{y - h * .7:.1f} {x + s * .25:.1f},{y - h:.1f}" fill="#b5442c" stroke="{c}" stroke-width=".4"/>'
+                f'<path d="M{x:.1f},{y - h - 1:.1f} q{-s * .3:.1f},{-s * .3:.1f} 0,{-s * .55:.1f} q{s * .3:.1f},{-s * .25:.1f} 0,{-s * .5:.1f}" fill="none" stroke="#8a7a6a" stroke-width=".5" opacity=".7"/>')
+    if kind == "tree":
+        return (f'<path d="M{x:.1f},{y:.1f} v{-s * .4:.1f}" stroke="{c}" stroke-width=".5"/>'
+                f'<path d="M{x - s * .45:.1f},{y - s * .35:.1f} L{x:.1f},{y - s * 1.3:.1f} L{x + s * .45:.1f},{y - s * .35:.1f}Z" fill="#7f9c62" stroke="{c}" stroke-width=".45"/>')
+    if kind == "dune":
+        return f'<path d="M{x - s:.1f},{y:.1f} Q{x - s * .2:.1f},{y - s * .5:.1f} {x + s * .4:.1f},{y - s * .1:.1f} T{x + s:.1f},{y:.1f}" fill="none" stroke="{c}" stroke-width=".5" opacity=".8"/>'
+    if kind == "grass":
+        return "".join(f'<path d="M{x + dx:.1f},{y:.1f} q{dx * .3:.1f},{-s * .3:.1f} {dx * .6 + .3:.1f},{-s * .6:.1f}" fill="none" stroke="#6c7f45" stroke-width=".45"/>'
+                       for dx in (-s * .35, 0, s * .35))
+    if kind == "wave":
+        return f'<path d="M{x - s:.1f},{y:.1f} q{s * .25:.1f},{-s * .35:.1f} {s * .5:.1f},0 t{s * .5:.1f},0 t{s * .5:.1f},0" fill="none" stroke="#5c7f86" stroke-width=".5" opacity=".6"/>'
+    return ""
+
+
+def icon(kind, x, y, s, status):
+    """Settlement icon; (x, y) is the centre of its base line, s its width."""
+    ruined = status == "ruins"
+    wall = "#cfc4ad" if ruined else "#efe2c2"
+    roof = "#8d8577" if ruined else "#a2412b"
+    st = f'stroke="{INK}" stroke-width="{max(s / 40, .45):.2f}" stroke-linejoin="round"'
+    u = s / 10
+    def rect(x0, y0, w, h, fill=wall):
+        return f'<rect x="{x0:.2f}" y="{y0:.2f}" width="{w:.2f}" height="{h:.2f}" fill="{fill}" {st}/>'
+    def crenel(x0, y0, w, n=3):
+        if ruined:
+            return f'<path d="M{x0:.2f},{y0:.2f} l{w * .3:.2f},{-u * .6:.2f} l{w * .2:.2f},{u * .9:.2f} l{w * .25:.2f},{-u * .4:.2f}" fill="none" {st}/>'
+        cw = w / (2 * n - 1)
+        return "".join(rect(x0 + i * 2 * cw, y0 - u * .7, cw, u * .7) for i in range(n))
+    def roof_tri(x0, y0, w, h):
+        if ruined:
+            return ""
+        return f'<path d="M{x0:.2f},{y0:.2f} L{x0 + w / 2:.2f},{y0 - h:.2f} L{x0 + w:.2f},{y0:.2f}Z" fill="{roof}" {st}/>'
+    def flag(x0, y0, h, col="#a2412b"):
+        if ruined:
+            return ""
+        return (f'<path d="M{x0:.2f},{y0:.2f} v{-h:.2f}" {st} fill="none"/>'
+                f'<path d="M{x0:.2f},{y0 - h:.2f} l{u * 2:.2f},{u * .6:.2f} l{-u * 2:.2f},{u * .6:.2f}Z" fill="{col}" {st}/>')
+    def house(x0, w, h, ry=0):
+        return rect(x0, y - h - ry, w, h) + roof_tri(x0 - u * .2, y - h - ry, w + u * .4, h * .7) + \
+            f'<rect x="{x0 + w * .4:.2f}" y="{y - h * .45 - ry:.2f}" width="{w * .2:.2f}" height="{h * .45:.2f}" fill="{INK}" opacity=".6"/>'
+    o = []
+    if kind == "citadel":
+        o += [rect(x - 3.5 * u, y - 5 * u, 7 * u, 5 * u), crenel(x - 3.5 * u, y - 5 * u, 7 * u, 4),
+              rect(x - 5 * u, y - 7 * u, 2 * u, 7 * u), roof_tri(x - 5.3 * u, y - 7 * u, 2.6 * u, 2.4 * u),
+              rect(x + 3 * u, y - 7 * u, 2 * u, 7 * u), roof_tri(x + 2.7 * u, y - 7 * u, 2.6 * u, 2.4 * u),
+              rect(x - 1.2 * u, y - 9 * u, 2.4 * u, 4 * u), roof_tri(x - 1.6 * u, y - 9 * u, 3.2 * u, 3 * u),
+              flag(x, y - 12 * u, 2.5 * u, "#c9a227"),
+              f'<path d="M{x - u:.2f},{y:.2f} v{-1.8 * u:.2f} a{u:.2f},{u:.2f} 0 0 1 {2 * u:.2f},0 v{1.8 * u:.2f}" fill="{INK}" opacity=".7"/>']
+    elif kind == "castle":
+        o += [rect(x - 3.5 * u, y - 4.5 * u, 7 * u, 4.5 * u), crenel(x - 3.5 * u, y - 4.5 * u, 7 * u, 4),
+              rect(x - 5 * u, y - 6.5 * u, 2.2 * u, 6.5 * u), crenel(x - 5 * u, y - 6.5 * u, 2.2 * u, 2),
+              rect(x + 2.8 * u, y - 6.5 * u, 2.2 * u, 6.5 * u), crenel(x + 2.8 * u, y - 6.5 * u, 2.2 * u, 2),
+              flag(x + 3.9 * u, y - 7.2 * u, 2.4 * u),
+              f'<path d="M{x - u:.2f},{y:.2f} v{-1.6 * u:.2f} a{u:.2f},{u:.2f} 0 0 1 {2 * u:.2f},0 v{1.6 * u:.2f}" fill="{INK}" opacity=".7"/>']
+        if ruined:
+            o += [f'<path d="M{x - 2 * u:.2f},{y - 3.5 * u:.2f} l{u:.2f},{u * 1.2:.2f} l{-u * .5:.2f},{u:.2f}" fill="none" {st}/>',
+                  f'<path d="M{x + 4.6 * u:.2f},{y:.2f} l{u:.2f},{-u * .5:.2f} l{u * .8:.2f},{u * .5:.2f}Z" fill="{wall}" {st}/>']
+    elif kind == "town":
+        o += [house(x - 4.5 * u, 3 * u, 3 * u), house(x - 1.2 * u, 3 * u, 4.5 * u), house(x + 2 * u, 2.6 * u, 2.6 * u),
+              rect(x - .2 * u, y - 7.5 * u, 1.2 * u, 3 * u), roof_tri(x - .5 * u, y - 7.5 * u, 1.8 * u, 2 * u)]
+    elif kind == "village":
+        o += [house(x - 3.5 * u, 3.2 * u, 3 * u), house(x + .3 * u, 3 * u, 2.6 * u)]
+    elif kind == "forge":
+        o += [rect(x - 4 * u, y - 4 * u, 8 * u, 4 * u), roof_tri(x - 4.4 * u, y - 4 * u, 8.8 * u, 2.4 * u),
+              rect(x + 1.5 * u, y - 8 * u, 1.6 * u, 4 * u, "#8d6e55"),
+              f'<path d="M{x + 2.3 * u:.2f},{y - 8.3 * u:.2f} q{-u:.2f},{-u:.2f} 0,{-2 * u:.2f} q{u:.2f},{-u:.2f} {-.4 * u:.2f},{-2 * u:.2f}" fill="none" stroke="#7a6a5a" stroke-width="{u * .5:.2f}" opacity=".6"/>',
+              f'<rect x="{x - 2.5 * u:.2f}" y="{y - 2.6 * u:.2f}" width="{2.4 * u:.2f}" height="{2.6 * u:.2f}" fill="#e0712c" {st}/>']
+    elif kind == "outpost":
+        o += [rect(x - 1.2 * u, y - 6 * u, 2.4 * u, 6 * u), roof_tri(x - 1.8 * u, y - 6 * u, 3.6 * u, 2.4 * u),
+              f'<path d="M{x - 3 * u:.2f},{y:.2f} L{x - 1.2 * u:.2f},{y - 3 * u:.2f} M{x + 3 * u:.2f},{y:.2f} L{x + 1.2 * u:.2f},{y - 3 * u:.2f}" {st} fill="none"/>']
+    elif kind == "port":
+        o += [house(x - 4 * u, 3.2 * u, 3.4 * u), rect(x - .5 * u, y - 7 * u, 1.6 * u, 7 * u),
+              f'<circle cx="{x + .3 * u:.2f}" cy="{y - 7.6 * u:.2f}" r="{u * .8:.2f}" fill="#f2c14e" {st}/>',
+              f'<path d="M{x + 1.5 * u:.2f},{y - .3 * u:.2f} h{3.5 * u:.2f}" {st}/>',
+              f'<path d="M{x + 2 * u:.2f},{y + .6 * u:.2f} h{2.8 * u:.2f} l{-.5 * u:.2f},{.8 * u:.2f} h{-1.8 * u:.2f}Z M{x + 3.4 * u:.2f},{y + .6 * u:.2f} v{-2.4 * u:.2f} l{1.2 * u:.2f},{1.8 * u:.2f}Z" fill="{wall}" {st}/>']
+    elif kind == "arena":
+        o += [f'<ellipse cx="{x:.2f}" cy="{y - 2 * u:.2f}" rx="{4.5 * u:.2f}" ry="{2.2 * u:.2f}" fill="{wall}" {st}/>',
+              f'<ellipse cx="{x:.2f}" cy="{y - 2.6 * u:.2f}" rx="{3 * u:.2f}" ry="{1.2 * u:.2f}" fill="#d9c08e" {st}/>',
+              f'<path d="M{x - 4.5 * u:.2f},{y - 2 * u:.2f} v{1.5 * u:.2f} a{4.5 * u:.2f},{2.2 * u:.2f} 0 0 0 {9 * u:.2f},0 v{-1.5 * u:.2f}" fill="{wall}" {st}/>'] + \
+             [f'<path d="M{x + dx * u:.2f},{y + .1 * u - abs(dx) * .12 * u:.2f} v{-1.2 * u:.2f}" {st}/>' for dx in (-3, -1.5, 0, 1.5, 3)] + \
+             [flag(x - 4.5 * u, y - 2.2 * u, 2.2 * u), flag(x + 4.5 * u, y - 2.2 * u, 2.2 * u)]
+    elif kind == "bridge":
+        o += [f'<path d="M{x - 5 * u:.2f},{y:.2f} Q{x:.2f},{y - 4 * u:.2f} {x + 5 * u:.2f},{y:.2f}" fill="none" stroke="{INK}" stroke-width="{u * .9:.2f}"/>',
+              f'<path d="M{x - 5 * u:.2f},{y:.2f} Q{x:.2f},{y - 4 * u:.2f} {x + 5 * u:.2f},{y:.2f}" fill="none" stroke="{wall}" stroke-width="{u * .5:.2f}"/>',
+              f'<path d="M{x - 3 * u:.2f},{y + .2 * u:.2f} q{1.5 * u:.2f},{-2 * u:.2f} {3 * u:.2f},0 M{x:.2f},{y + .2 * u:.2f} q{1.5 * u:.2f},{-2 * u:.2f} {3 * u:.2f},0" fill="none" {st}/>',
+              f'<path d="M{x - 5.5 * u:.2f},{y + 1.2 * u:.2f} q{1.5 * u:.2f},{-.6 * u:.2f} {3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0 t{2 * u:.2f},0" fill="none" stroke="#5c7f86" stroke-width="{u * .3:.2f}"/>']
+    elif kind == "tower":
+        o += [f'<path d="M{x - 1.6 * u:.2f},{y:.2f} L{x - 1.2 * u:.2f},{y - 6.5 * u:.2f} H{x + 1.2 * u:.2f} L{x + 1.6 * u:.2f},{y:.2f}Z" fill="{wall}" {st}/>',
+              f'<path d="M{x - 1.9 * u:.2f},{y - 6.5 * u:.2f} L{x:.2f},{y - 10 * u:.2f} L{x + 1.9 * u:.2f},{y - 6.5 * u:.2f}Z" fill="#4c5f8c" {st}/>',
+              f'<circle cx="{x:.2f}" cy="{y - 10.4 * u:.2f}" r="{.4 * u:.2f}" fill="#f2c14e"/>',
+              f'<rect x="{x - .4 * u:.2f}" y="{y - 4.6 * u:.2f}" width="{.8 * u:.2f}" height="{1.2 * u:.2f}" fill="#f2c14e" {st}/>']
+    if status == "legacy":
+        o.insert(0, f'<ellipse cx="{x:.2f}" cy="{y - 3 * u:.2f}" rx="{6.8 * u:.2f}" ry="{5.4 * u:.2f}" fill="none" stroke="#c9a227" stroke-width="{u * .45:.2f}" stroke-dasharray="{u:.2f} {u * .6:.2f}"/>')
+        o.append(f'<path d="M{x - 1.2 * u:.2f},{y - 9.2 * u:.2f} h{2.4 * u:.2f} v{1.4 * u:.2f} q0,{1.4 * u:.2f} {-1.2 * u:.2f},{2 * u:.2f} q{-1.2 * u:.2f},{-.6 * u:.2f} {-1.2 * u:.2f},{-2 * u:.2f}Z" fill="#c9a227" {st}/>')
+    if status in ("ruins", "dormant"):
+        o.insert(0, f'<g opacity="{.75 if status == "dormant" else 1}">')
+        o.append("</g>")
+    return "".join(o)
+
+
+# ───────────────────────────── poster ─────────────────────────────
+
+def text(x, y, s, size, cls="", anchor="middle", extra=""):
+    if "halo" in cls.split():
+        # cairo ignores paint-order, so draw the halo as its own element underneath
+        c = cls.replace("halo", "").strip()
+        return (f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size:.2f}" text-anchor="{anchor}" class="{c}" {extra} '
+                f'stroke="#f3e6c4" stroke-width="{max(size * .22, .8):.2f}" stroke-linejoin="round" fill="#f3e6c4">{escape(s)}</text>'
+                + text(x, y, s, size, c, anchor, extra))
+    return f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size:.2f}" text-anchor="{anchor}" class="{cls}" {extra}>{escape(s)}</text>'
+
+
+def wrap(s, n):
+    words, lines, cur = s.split(), [], ""
+    for w in words:
+        if len(cur) + len(w) + 1 > n and cur:
+            lines.append(cur); cur = w
+        else:
+            cur = (cur + " " + w).strip()
+    return lines + ([cur] if cur else [])
+
+
+def render(cfg, pk, g, pos, rat, W, H, seed=7):
+    rng = np.random.default_rng(seed)
+    cont, regions = land(cfg, pk, pos, rat, W, H, rng)
+    bg, ov = textures(W, H, rng, 1.0)
+    kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{W}mm" height="{H}mm" viewBox="0 0 {W} {H}">',
+         """<style>
+         text{font-family:'IM FELL English','IM Fell English',serif;fill:#3b2a1a}
+         .sc{font-family:'IM FELL English SC','IM Fell English SC',serif}
+         .deco{font-family:'Cinzel Decorative',serif;font-weight:bold}
+         .it{font-style:italic}
+         </style>""",
+         f'<image x="0" y="0" width="{W}" height="{H}" preserveAspectRatio="none" xlink:href="data:image/png;base64,{bg}"/>']
+    # sea
+    sea = Polygon([(25, 25), (W - 25, 25), (W - 25, H - 25), (25, H - 25)]).difference(cont)
+    o.append(f'<path d="{path_d(sea)}" fill="#a9c6c4" opacity=".55" fill-rule="evenodd"/>')
+    for i, d in enumerate((4, 9, 15)):
+        ring = cont.buffer(d).boundary
+        o.append(f'<path d="{path_d(cont.buffer(d))}" fill="none" stroke="#4f6f74" stroke-width="{.5 - i * .12:.2f}" opacity="{.5 - i * .12:.2f}"/>')
+    sea_inner = sea.buffer(-22)
+    for _ in range(260):
+        x, y = rng.uniform(40, W - 40), rng.uniform(40, H - 40)
+        if sea_inner.contains(Point(x, y)):
+            o.append(glyph("wave", x, y, rng.uniform(3, 5), rng))
+    # regions
+    for r, geom in regions.items():
+        fill, _ = TERRAIN[cfg["regions"][r]["terrain"]]
+        o.append(f'<path d="{path_d(geom)}" fill="{fill}" opacity=".78" fill-rule="evenodd"/>')
+    borders = unary_union([geom.boundary for geom in regions.values()]).difference(cont.boundary.buffer(1.5))
+    o.append(f'<path d="{path_d_lines(borders)}" fill="none" stroke="#8a3b2a" stroke-width=".9" stroke-dasharray="4 2 1 2" opacity=".65"/>')
+    o.append(f'<path d="{path_d(cont)}" fill="none" stroke="{INK}" stroke-width="1.4"/>')
+    # keep-out zones for decoration
+    keep = []
+    for n, (x, y) in pos.items():
+        p = pk[n]; s = TIER_SIZE[p["tier"]]; lw = max(label_w(p), s) / 2 + 6
+        keep.append(Polygon([(x - lw, y - s - 6), (x + lw, y - s - 6), (x + lw, y + TIER_FONT[p["tier"]] + 22), (x - lw, y + TIER_FONT[p["tier"]] + 22)]))
+    for r, (x, y) in rat.items():
+        lw = 6.4 * len(cfg["regions"][r]["label"]) + 6
+        keep.append(Polygon([(x - lw, y - 18), (x + lw, y - 18), (x + lw, y + 14), (x - lw, y + 14)]))
+    keep = unary_union(keep)
+    # roads (drawn under decorations' keep-outs but over terrain)
+    roads, far = [], []
+    for a, b in g.edges():
+        if b.startswith("K:"):
+            continue
+        (x1, y1), (x2, y2) = pos[a], pos[b]
+        mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+        dx, dy = x2 - x1, y2 - y1
+        bend = rng.uniform(-.18, .18)
+        cx, cy = mx - dy * bend, my + dx * bend
+        (roads if pk[a]["region"] == pk[b]["region"] else far).append(f'M{x1:.1f},{y1:.1f} Q{cx:.1f},{cy:.1f} {x2:.1f},{y2:.1f}')
+    o.append(f'<path d="{" ".join(far)}" fill="none" stroke="#7a4e2a" stroke-width=".7" stroke-dasharray="2.2 1.8" opacity=".6"/>')
+    o.append(f'<path d="{" ".join(roads)}" fill="none" stroke="#f3e6c4" stroke-width="2.6" opacity=".8"/>')
+    o.append(f'<path d="{" ".join(roads)}" fill="none" stroke="#7a4e2a" stroke-width="1.1" stroke-dasharray="3 1.6"/>')
+    # trade routes to kingdoms: one per package-kingdom edge after reduction
+    tr = []
+    for a, b in g.edges():
+        if not b.startswith("K:"):
+            continue
+        (x1, y1), (x2, y2) = pos[a], kat[b[2:]]
+        cx, cy = (x1 + x2) / 2 + rng.uniform(-30, 30), (y1 + y2) / 2 + rng.uniform(-30, 30)
+        tr.append(f'M{x1:.1f},{y1:.1f} Q{cx:.1f},{cy:.1f} {x2:.1f},{y2:.1f}')
+    o.append(f'<path d="{" ".join(tr)}" fill="none" stroke="#5c4a7a" stroke-width=".7" stroke-dasharray=".8 2" opacity=".55"/>')
+    # terrain decorations
+    for r, geom in regions.items():
+        _, gk = TERRAIN[cfg["regions"][r]["terrain"]]
+        inner = geom.buffer(-6)
+        minx, miny, maxx, maxy = geom.bounds
+        placed = []
+        density = {"mountain": 1 / 650, "volcano": 1 / 1400, "tree": 1 / 260, "dune": 1 / 700, "grass": 1 / 500}[gk]
+        for _ in range(int(geom.area * density * 3)):
+            x, y = rng.uniform(minx, maxx), rng.uniform(miny, maxy)
+            pt = Point(x, y)
+            if not inner.contains(pt) or keep.contains(pt) or any((x - a) ** 2 + (y - b) ** 2 < 120 for a, b in placed):
+                continue
+            placed.append((x, y))
+            if len(placed) > geom.area * density:
+                break
+        kind = gk
+        for x, y in sorted(placed, key=lambda p: p[1]):
+            k = kind
+            if kind == "volcano" and rng.random() < .6:
+                k = "mountain"
+            if cfg["regions"][r]["terrain"] == "coast" and rng.random() < .3:
+                k = "tree"
+            o.append(glyph(k, x, y, {"mountain": rng.uniform(5, 9), "volcano": rng.uniform(6, 9)}.get(k, rng.uniform(3, 4.5)), rng))
+    # region names
+    for r, (x, y) in rat.items():
+        c = cfg["regions"][r]
+        o.append(text(x, y, c["label"].upper(), 13, "deco halo", extra='letter-spacing="2.5"'))
+        o.append(text(x, y + 9, c.get("blurb", ""), 7, "it halo"))
+    # kingdoms
+    for k, (x, y) in kat.items():
+        c = cfg["kingdoms"][k]
+        o.append(f'<path d="M{x - 26:.1f},{y + 6:.1f} q8,-16 26,-16 q18,0 26,16Z" fill="#d6c7e3" stroke="{INK}" stroke-width=".7" opacity=".9"/>')
+        o.append(icon("castle", x, y + 2, 14, "active").replace("#a2412b", "#5c4a7a"))
+        lines = wrap(c["label"], 22)
+        for i, ln in enumerate(lines):
+            o.append(text(x, y + 15 + i * 8.5, ln, 8, "sc halo"))
+        o.append(text(x, y + 14 + len(lines) * 8.5, ", ".join(c["match"][:3]) + ("…" if len(c["match"]) > 3 else ""), 4.2, "it halo"))
+    # settlements
+    for n in sorted(pos, key=lambda n: pos[n][1]):
+        p = pk[n]; x, y = pos[n]; s = TIER_SIZE[p["tier"]]; f = TIER_FONT[p["tier"]]
+        o.append(f'<g><title>{escape(p["repo"])}</title>{icon(p["kind"], x, y, s, p["status"])}')
+        lbl = p["label"] + (" (ruins)" if p["status"] == "ruins" else " (legacy)" if p["status"] == "legacy" else "")
+        o.append(text(x, y + f + 2, lbl, f, "sc halo"))
+        for i, ln in enumerate(note_lines(p)):
+            o.append(text(x, y + f + 7.5 + i * 4.6, ln, 4.1, "it halo", extra='opacity=".9"'))
+        o.append("</g>")
+    o += cartouche(cfg, W), legend(W, H), compass(80, H - 95), footer(cfg, W, H)
+    o.append(f'<image x="0" y="0" width="{W}" height="{H}" preserveAspectRatio="none" xlink:href="data:image/png;base64,{ov}"/>')
+    o.append(f'<rect x="18" y="18" width="{W - 36}" height="{H - 36}" fill="none" stroke="{INK}" stroke-width="2.2"/>'
+             f'<rect x="23" y="23" width="{W - 46}" height="{H - 46}" fill="none" stroke="{INK}" stroke-width=".6"/>')
+    o.append("</svg>")
+    return "\n".join(o)
+
+
+def path_d_lines(geom):
+    parts = getattr(geom, "geoms", [geom])
+    out = []
+    for g in parts:
+        if isinstance(g, LineString) and len(g.coords) > 1:
+            out.append("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in g.coords))
+    return " ".join(out)
+
+
+def cartouche(cfg, W):
+    x, y, w, h = W / 2 - 230, 32, 460, 92
+    return (f'<g><path d="M{x},{y + 10} q0,-10 10,-10 h{w - 20} q10,0 10,10 v{h - 20} q0,10 -10,10 h{-(w - 20)} q-10,0 -10,-10Z" '
+            f'fill="#f4e7c6" stroke="{INK}" stroke-width="1.4"/>'
+            f'<path d="M{x + 6},{y + 14} q0,-8 8,-8 h{w - 28} q8,0 8,8 v{h - 28} q0,8 -8,8 h{-(w - 28)} q-8,0 -8,-8Z" fill="none" stroke="{INK}" stroke-width=".5"/>'
+            + text(W / 2, y + 42, cfg["title"], 25, "deco") + text(W / 2, y + 62, cfg.get("subtitle", ""), 10, "it")
+            + text(W / 2, y + 77, "Towns are packages · roads are dependencies · regions are domains", 6, "sc", extra='opacity=".8"')
+            + "</g>")
+
+
+def legend(W, H):
+    x0, y0, w, h = W - 330, H - 190, 300, 160
+    o = [f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="4" fill="#f4e7c6" stroke="{INK}" stroke-width="1" opacity=".95"/>',
+         text(x0 + w / 2, y0 + 12, "LEGEND", 8, "deco", extra='letter-spacing="1.5"')]
+    kinds = list(KIND_NAMES.items())
+    for i, (k, lab) in enumerate(kinds):
+        cx, cy = x0 + 18 + (i // 5) * 150, y0 + 30 + (i % 5) * 19
+        o.append(icon(k, cx, cy + 4, 12 if k != "citadel" else 10, "active"))
+        o.append(text(cx + 12, cy + 2, lab, 4.6, anchor="start"))
+    ly = y0 + 128
+    o.append(f'<path d="M{x0 + 10},{ly} h22" stroke="#7a4e2a" stroke-width="1.1" stroke-dasharray="3 1.6"/>' + text(x0 + 36, ly + 1.5, "Road: depends on", 4.6, anchor="start"))
+    o.append(f'<path d="M{x0 + 160},{ly} h22" stroke="#5c4a7a" stroke-width=".8" stroke-dasharray=".8 2"/>' + text(x0 + 186, ly + 1.5, "Trade route: external dependency", 4.6, anchor="start"))
+    o.append(icon("castle", x0 + 20, ly + 21, 11, "ruins") + text(x0 + 32, ly + 18, "Ruins: no longer developed", 4.6, anchor="start"))
+    o.append(icon("castle", x0 + 170, ly + 21, 11, "legacy") + text(x0 + 182, ly + 18, "Legacy: maintained, not expanding", 4.6, anchor="start"))
+    return "".join(o)
+
+
+def compass(x, y, r=38):
+    o = [f'<g transform="translate({x},{y})">', f'<circle r="{r}" fill="none" stroke="{INK}" stroke-width=".6"/>',
+         f'<circle r="{r - 4}" fill="none" stroke="{INK}" stroke-width=".3"/>']
+    for a, L in [(0, r), (90, r), (180, r), (270, r), (45, r * .6), (135, r * .6), (225, r * .6), (315, r * .6)]:
+        t = math.radians(a - 90); w = math.radians(12 if L == r else 16)
+        px, py = L * math.cos(t), L * math.sin(t)
+        lx, ly = r * .16 * math.cos(t - math.pi / 2), r * .16 * math.sin(t - math.pi / 2)
+        o.append(f'<path d="M0,0 L{lx:.1f},{ly:.1f} L{px:.1f},{py:.1f}Z" fill="{INK}"/><path d="M0,0 L{-lx:.1f},{-ly:.1f} L{px:.1f},{py:.1f}Z" fill="#f4e7c6" stroke="{INK}" stroke-width=".4"/>')
+    for a, s in [(0, "N"), (90, "E"), (180, "S"), (270, "W")]:
+        t = math.radians(a - 90)
+        o.append(text((r + 7) * math.cos(t), (r + 7) * math.sin(t) + 3, s, 8, "deco"))
+    o.append("</g>")
+    return "".join(o)
+
+
+def footer(cfg, W, H):
+    srcs = ", ".join(f"github.com/{s}" for s in cfg["sources"]["orgs"])
+    return text(W / 2, H - 30, f"Charted {datetime.date.today():%d %B %Y} from {srcs} · github.com/exanauts/ecosystem-map", 5, "it", extra='opacity=".8"')
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", default="data/ecosystem.yaml")
+    ap.add_argument("--inventory", default="data/inventory.json")
+    ap.add_argument("--out", default="build")
+    ap.add_argument("--png-dpi", type=float, default=40)
+    ap.add_argument("--no-pdf", action="store_true")
+    a = ap.parse_args()
+    cfg, pk, g, _ = load(a.config, a.inventory)
+    W, H = SIZES[cfg.get("poster", {}).get("size", "A0")]
+    if cfg.get("poster", {}).get("orientation") == "portrait":
+        W, H = H, W
+    pos, rat = layout(cfg, pk, g, W, H)
+    out = Path(a.out); out.mkdir(exist_ok=True)
+    json.dump({"packages": pos, "regions": rat}, open(out / "layout.json", "w"), indent=1)
+    svg = render(cfg, pk, g, pos, rat, W, H)
+    (out / "map.svg").write_text(svg)
+    import cairosvg
+    cairosvg.svg2png(bytestring=svg.encode(), write_to=str(out / "map.png"), dpi=a.png_dpi)
+    if not a.no_pdf:
+        cairosvg.svg2pdf(bytestring=svg.encode(), write_to=str(out / "map.pdf"))
+    print(f"{len(pk)} packages, {g.number_of_edges()} roads -> {out}/map.svg")
+
+
+if __name__ == "__main__":
+    main()
