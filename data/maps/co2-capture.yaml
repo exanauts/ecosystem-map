@@ -2,7 +2,7 @@
 #   python tools/render.py --config data/maps/co2-capture.yaml --out build/co2-capture
 # Both repos are private, so they are entered by hand under sources.manual
 # (deps from their Project.toml) and need no crawl. Activity glow is omitted
-# for hand-entered packages.
+# for hand-entered packages unless an `activity` snapshot is given.
 extends: ../ecosystem.yaml
 
 title: "The Realm of MadSuite & ExaNauts"
@@ -22,8 +22,9 @@ sources:
              ShiftedKKT, SparseDirectSolver]
     ShiftedKKT:
       repo: madsuite-org/ShiftedKKT.jl
-      description: "KKT system solver used by the capture flowsheet"
-      deps: []
+      description: "Pivot-free GPU factorization of MadNLP's KKT system, refined by GMRES"
+      deps: [CUDA, Krylov, MadNLP, Metis, SparseDirectSolver]
+      activity: {commits: 11, days: 60, per_day: 0.183, first: "2026-10-16"}   # snapshot 2026-12-15
 
 aliases:
   cuMadNLP: CuMadNLP
@@ -31,4 +32,4 @@ aliases:
 packages:
   ExaProcessModels:       {region: frontier, kind: town, tier: 2, label: "ExaProcessModels", note: "MEA CO2 capture process models, JuMP toward ExaModels"}
   ExaCO2CaptureFlowsheet: {region: frontier, kind: castle, tier: 2, label: "CO2 Capture Flowsheet", note: "GPU-resident MEA capture plant: simulate, operate, design"}
-  ShiftedKKT:             {region: linalg, kind: forge, note: "KKT solver behind the capture flowsheet"}
+  ShiftedKKT:             {region: linalg, kind: forge, tier: 3, note: "Pivot-free GPU KKT factorization for MadNLP"}
