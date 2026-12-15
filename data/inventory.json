@@ -17,7 +17,13 @@
    "Printf",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2020-05-21"
+  }
  },
  "Aesop": {
   "repo": "exanauts/Aesop.jl",
@@ -38,7 +44,13 @@
    "Printf",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2023-05-08"
+  }
  },
  "Argos": {
   "repo": "exanauts/Argos.jl",
@@ -64,7 +76,13 @@
   "weakdeps": [
    "CUDA",
    "CUSOLVERRF"
-  ]
+  ],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2020-10-28"
+  }
  },
  "BatchHessian": {
   "repo": "exanauts/BatchHessianArtifact",
@@ -88,7 +106,13 @@
    "MatrixMarket",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2021-04-06"
+  }
  },
  "BenchmarkFormat": {
   "repo": "madsuite-org/MadNLPBenchmark.jl",
@@ -107,7 +131,13 @@
    "Printf",
    "TOML"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 1,
+   "days": 37,
+   "per_day": 0.027,
+   "first": "2026-11-07"
+  }
  },
  "BenchmarkReport": {
   "repo": "madsuite-org/benchmark-report",
@@ -127,7 +157,13 @@
    "Printf",
    "TOML"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 173,
+   "days": 38,
+   "per_day": 4.553,
+   "first": "2026-11-07"
+  }
  },
  "BlockDSS": {
   "repo": "madsuite-org/BlockDSS.jl",
@@ -146,7 +182,13 @@
    "LinearAlgebra",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2024-12-18"
+  }
  },
  "BlockNLPAlgorithms": {
   "repo": "exanauts/BlockNLPAlgorithms.jl",
@@ -167,7 +209,13 @@
    "SolverCore",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2022-04-20"
+  }
  },
  "BlockNLPModels": {
   "repo": "exanauts/BlockNLPModels.jl",
@@ -185,7 +233,13 @@
    "NLPModels",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2022-03-16"
+  }
  },
  "BlockPowerFlow": {
   "repo": "exanauts/BlockPowerFlow.jl",
@@ -207,7 +261,13 @@
    "SparseArrays",
    "Test"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2021-03-29"
+  }
  },
  "BundleDepot": {
   "repo": "madsuite-org/ExaModels.jl",
@@ -221,7 +281,13 @@
   "subdir": "ExaModelsCompiler/src/BundleDepot",
   "version": "0.1.0",
   "deps": [],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 1,
+   "days": 16,
+   "per_day": 0.062,
+   "first": "2026-11-29"
+  }
  },
  "CCOpt": {
   "repo": "madsuite-org/CCOpt.jl",
@@ -251,7 +317,13 @@
    "HiGHS",
    "MathOptComplements",
    "NLPModelsJuMP"
-  ]
+  ],
+  "activity": {
+   "commits": 27,
+   "days": 182,
+   "per_day": 0.148,
+   "first": "2025-05-06"
+  }
  },
  "CLSDyn": {
   "repo": "exanauts/CLSDyn",
@@ -283,7 +355,13 @@
    "QuadGK",
    "StatsPlots"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2023-02-09"
+  }
  },
  "CNLPLib": {
   "repo": "madsuite-org/cnlplib",
@@ -308,7 +386,13 @@
    "CuMadNLP",
    "MadNLP",
    "NLPModelsIpopt"
-  ]
+  ],
+  "activity": {
+   "commits": 5,
+   "days": 18,
+   "per_day": 0.278,
+   "first": "2026-11-27"
+  }
  },
  "COPSBenchmark": {
   "repo": "madsuite-org/COPSBenchmark.jl",
@@ -335,7 +419,13 @@
    "KernelAbstractions",
    "Metal",
    "oneAPI"
-  ]
+  ],
+  "activity": {
+   "commits": 28,
+   "days": 182,
+   "per_day": 0.154,
+   "first": "2024-02-13"
+  }
  },
  "CUDSS": {
   "repo": "exanauts/CUDSS.jl",
@@ -358,7 +448,13 @@
    "SparseArrays",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 12,
+   "days": 182,
+   "per_day": 0.066,
+   "first": "2023-12-01"
+  }
  },
  "CUSOLVERRF": {
   "repo": "exanauts/CUSOLVERRF.jl",
@@ -377,7 +473,13 @@
    "LinearAlgebra",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2022-06-20"
+  }
  },
  "ColPack": {
   "repo": "exanauts/ColPack.jl",
@@ -396,7 +498,13 @@
    "Random",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2022-02-14"
+  }
  },
  "CompressedSensingIPM": {
   "repo": "exanauts/CompressedSensingIPM.jl",
@@ -421,7 +529,13 @@
    "NLPModels",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2024-10-16"
+  }
  },
  "CuMadNLP": {
   "repo": "madsuite-org/MadNLP.jl",
@@ -447,7 +561,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 4,
+   "days": 14,
+   "per_day": 0.286,
+   "first": "2026-12-13"
+  }
  },
  "DynamicNLPModels": {
   "repo": "madsuite-org/DynamicNLPModels.jl",
@@ -468,7 +588,13 @@
    "QuadraticModels",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2022-03-21"
+  }
  },
  "EmpowerGPU": {
   "repo": "madsuite-org/empower",
@@ -495,7 +621,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 18,
+   "days": 50,
+   "per_day": 0.36,
+   "first": "2026-10-26"
+  }
  },
  "EmpowerKernels100": {
   "repo": "madsuite-org/empower",
@@ -521,7 +653,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 2,
+   "days": 50,
+   "per_day": 0.04,
+   "first": "2026-10-26"
+  }
  },
  "EmpowerKernels120": {
   "repo": "madsuite-org/empower",
@@ -547,7 +685,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 2,
+   "days": 50,
+   "per_day": 0.04,
+   "first": "2026-10-26"
+  }
  },
  "EmpowerKernels70": {
   "repo": "madsuite-org/empower",
@@ -573,7 +717,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 2,
+   "days": 50,
+   "per_day": 0.04,
+   "first": "2026-10-26"
+  }
  },
  "EmpowerKernels75": {
   "repo": "madsuite-org/empower",
@@ -599,7 +749,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 2,
+   "days": 50,
+   "per_day": 0.04,
+   "first": "2026-10-26"
+  }
  },
  "EmpowerKernels80": {
   "repo": "madsuite-org/empower",
@@ -625,7 +781,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 2,
+   "days": 50,
+   "per_day": 0.04,
+   "first": "2026-10-26"
+  }
  },
  "EmpowerKernels86": {
   "repo": "madsuite-org/empower",
@@ -651,7 +813,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 2,
+   "days": 50,
+   "per_day": 0.04,
+   "first": "2026-10-26"
+  }
  },
  "EmpowerKernels89": {
   "repo": "madsuite-org/empower",
@@ -677,7 +845,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 2,
+   "days": 50,
+   "per_day": 0.04,
+   "first": "2026-10-26"
+  }
  },
  "EmpowerKernels90": {
   "repo": "madsuite-org/empower",
@@ -703,7 +877,13 @@
    "cuSOLVER",
    "cuSPARSE"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 2,
+   "days": 50,
+   "per_day": 0.04,
+   "first": "2026-10-26"
+  }
  },
  "ExaAdmm": {
   "repo": "exanauts/ExaAdmm.jl",
@@ -730,7 +910,13 @@
    "SparseArrays",
    "Test"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2021-10-01"
+  }
  },
  "ExaBenchmarkFormat": {
   "repo": "madsuite-org/ExaModelsBenchmark.jl",
@@ -749,7 +935,13 @@
    "Printf",
    "TOML"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 1,
+   "days": 31,
+   "per_day": 0.032,
+   "first": "2026-11-14"
+  }
  },
  "ExaCUTEst": {
   "repo": "madsuite-org/ExaCUTEst.jl",
@@ -780,7 +972,13 @@
    "ExaModelsCompiler",
    "Metal",
    "oneAPI"
-  ]
+  ],
+  "activity": {
+   "commits": 12,
+   "days": 182,
+   "per_day": 0.066,
+   "first": "2026-04-24"
+  }
  },
  "ExaComDecOPF": {
   "repo": "exanauts/RLAdmm",
@@ -804,7 +1002,13 @@
    "Printf",
    "Statistics"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2022-06-01"
+  }
  },
  "ExaMittelmann": {
   "repo": "madsuite-org/ExaMittelmann.jl",
@@ -830,7 +1034,13 @@
    "CUDA",
    "ExaModelsCompiler",
    "KernelAbstractions"
-  ]
+  ],
+  "activity": {
+   "commits": 23,
+   "days": 48,
+   "per_day": 0.479,
+   "first": "2026-10-28"
+  }
  },
  "ExaModels": {
   "repo": "madsuite-org/ExaModels.jl",
@@ -861,7 +1071,13 @@
    "OpenCL",
    "SpecialFunctions",
    "oneAPI"
-  ]
+  ],
+  "activity": {
+   "commits": 161,
+   "days": 182,
+   "per_day": 0.885,
+   "first": "2023-03-28"
+  }
  },
  "ExaModelsAMPL": {
   "repo": "madsuite-org/ExaModelsAMPL.jl",
@@ -877,7 +1093,13 @@
   "deps": [
    "ExaModels"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 2,
+   "days": 134,
+   "per_day": 0.015,
+   "first": "2026-08-03"
+  }
  },
  "ExaModelsBenchmark": {
   "repo": "madsuite-org/ExaModelsBenchmark.jl",
@@ -909,7 +1131,13 @@
    "Printf",
    "TOML"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 5,
+   "days": 31,
+   "per_day": 0.161,
+   "first": "2026-11-14"
+  }
  },
  "ExaModelsCollocation": {
   "repo": "madsuite-org/ExaModelsCollocation.jl",
@@ -926,7 +1154,13 @@
    "ExaModels",
    "FastGaussQuadrature"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 53,
+   "days": 168,
+   "per_day": 0.315,
+   "first": "2026-06-30"
+  }
  },
  "ExaModelsCompiler": {
   "repo": "madsuite-org/ExaModels.jl",
@@ -951,7 +1185,13 @@
    "AMDGPU",
    "CUDACore",
    "GPUCompiler"
-  ]
+  ],
+  "activity": {
+   "commits": 31,
+   "days": 123,
+   "per_day": 0.252,
+   "first": "2026-08-14"
+  }
  },
  "ExaModelsExamples": {
   "repo": "madsuite-org/ExaModelsExamples.jl",
@@ -971,7 +1211,13 @@
    "PowerModels",
    "Random"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2023-08-25"
+  }
  },
  "ExaModelsIO": {
   "repo": "madsuite-org/ExaModels.jl",
@@ -990,7 +1236,13 @@
    "JSON3",
    "NLPModels"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 10,
+   "days": 48,
+   "per_day": 0.208,
+   "first": "2026-10-28"
+  }
  },
  "ExaModelsPower": {
   "repo": "madsuite-org/ExaModelsPower.jl",
@@ -1020,7 +1272,13 @@
    "Metal",
    "SparseArrays",
    "oneAPI"
-  ]
+  ],
+  "activity": {
+   "commits": 35,
+   "days": 182,
+   "per_day": 0.192,
+   "first": "2024-04-10"
+  }
  },
  "ExaModelsSIF": {
   "repo": "madsuite-org/ExaModelsSIF.jl",
@@ -1038,7 +1296,13 @@
    "NLPModels",
    "SpecialFunctions"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 68,
+   "days": 63,
+   "per_day": 1.079,
+   "first": "2026-10-12"
+  }
  },
  "ExaPF": {
   "repo": "exanauts/ExaPF.jl",
@@ -1070,7 +1334,13 @@
    "GPUArrays",
    "Krylov",
    "KrylovPreconditioners"
-  ]
+  ],
+  "activity": {
+   "commits": 2,
+   "days": 182,
+   "per_day": 0.011,
+   "first": "2019-12-12"
+  }
  },
  "ExaPowerIO": {
   "repo": "madsuite-org/ExaPowerIO.jl",
@@ -1086,7 +1356,13 @@
   "deps": [
    "LazyArtifacts"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 14,
+   "days": 182,
+   "per_day": 0.077,
+   "first": "2025-07-13"
+  }
  },
  "ExaTron": {
   "repo": "exanauts/ExaTron.jl",
@@ -1108,7 +1384,13 @@
    "Requires",
    "TOML"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2020-10-30"
+  }
  },
  "ExaTronKernels": {
   "repo": "exanauts/ExaTronKernels.jl",
@@ -1125,7 +1407,13 @@
    "LinearAlgebra",
    "Requires"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2022-03-07"
+  }
  },
  "Hiop": {
   "repo": "exanauts/Hiop.jl",
@@ -1145,7 +1433,13 @@
    "MathOptInterface",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2013-10-01"
+  }
  },
  "HybridKKT": {
   "repo": "madsuite-org/HybridKKT.jl",
@@ -1171,7 +1465,13 @@
    "Printf",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2024-05-28"
+  }
  },
  "LuksanVlcekBenchmark": {
   "repo": "madsuite-org/LuksanVlcekBenchmark.jl",
@@ -1197,7 +1497,13 @@
    "KernelAbstractions",
    "Metal",
    "oneAPI"
-  ]
+  ],
+  "activity": {
+   "commits": 44,
+   "days": 182,
+   "per_day": 0.242,
+   "first": "2024-07-04"
+  }
  },
  "MIPLIB": {
   "repo": "madsuite-org/MIPLIB.jl",
@@ -1216,7 +1522,13 @@
    "QPSReader",
    "QuadraticModels"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2025-08-29"
+  }
  },
  "MPCCBenchmark": {
   "repo": "madsuite-org/MPCCbenchmark.jl",
@@ -1236,7 +1548,13 @@
    "LinearAlgebra",
    "MathOptComplements"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 4,
+   "days": 182,
+   "per_day": 0.022,
+   "first": "2025-10-27"
+  }
  },
  "MPCCModels": {
   "repo": "madsuite-org/MPCCModels.jl",
@@ -1254,7 +1572,13 @@
    "NLPModels",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 13,
+   "days": 182,
+   "per_day": 0.071,
+   "first": "2026-05-15"
+  }
  },
  "MadCheck": {
   "repo": "madsuite-org/MadCheck.jl",
@@ -1278,7 +1602,13 @@
    "NLPModelsModifiers",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 10,
+   "days": 116,
+   "per_day": 0.086,
+   "first": "2026-08-21"
+  }
  },
  "MadCore": {
   "repo": "madsuite-org/MadNLP.jl",
@@ -1324,7 +1654,13 @@
    "cuSOLVER",
    "cuSPARSE",
    "oneAPI"
-  ]
+  ],
+  "activity": {
+   "commits": 37,
+   "days": 39,
+   "per_day": 0.949,
+   "first": "2026-11-06"
+  }
  },
  "MadCoreAMDGPU": {
   "repo": "madsuite-org/MadCore.jl",
@@ -1341,7 +1677,13 @@
    "MadCore",
    "MadCoreKernelAbstractions"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-06-08"
+  }
  },
  "MadCoreCUDA": {
   "repo": "madsuite-org/MadCore.jl",
@@ -1358,7 +1700,13 @@
    "MadCore",
    "MadCoreKernelAbstractions"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-06-08"
+  }
  },
  "MadCoreGPUArrays": {
   "repo": "madsuite-org/MadCore.jl",
@@ -1374,7 +1722,13 @@
   "deps": [
    "MadCore"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-06-08"
+  }
  },
  "MadCoreHSL": {
   "repo": "madsuite-org/MadCore.jl",
@@ -1392,7 +1746,13 @@
    "LinearAlgebra",
    "MadCore"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-06-08"
+  }
  },
  "MadCoreKernelAbstractions": {
   "repo": "madsuite-org/MadCore.jl",
@@ -1415,7 +1775,13 @@
    "Metis",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-06-08"
+  }
  },
  "MadCoreLDLFactorizations": {
   "repo": "madsuite-org/MadCore.jl",
@@ -1434,7 +1800,13 @@
    "MadCore",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-06-08"
+  }
  },
  "MadCoreOneAPI": {
   "repo": "madsuite-org/MadCore.jl",
@@ -1451,7 +1823,13 @@
    "MadCore",
    "MadCoreKernelAbstractions"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-06-08"
+  }
  },
  "MadCorePardiso": {
   "repo": "madsuite-org/MadCore.jl",
@@ -1469,7 +1847,13 @@
    "MKL_jll",
    "MadCore"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-06-08"
+  }
  },
  "MadCoreSuiteSparse": {
   "repo": "madsuite-org/MadCore.jl",
@@ -1488,7 +1872,13 @@
    "SparseArrays",
    "SuiteSparse"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-06-08"
+  }
  },
  "MadDiff": {
   "repo": "madsuite-org/MadDiff.jl",
@@ -1513,7 +1903,13 @@
    "HybridKKT",
    "MadIPM",
    "MathOptInterface"
-  ]
+  ],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2026-01-06"
+  }
  },
  "MadIPM": {
   "repo": "madsuite-org/MadIPM.jl",
@@ -1547,7 +1943,13 @@
    "cuBLAS",
    "cuSOLVER",
    "cuSPARSE"
-  ]
+  ],
+  "activity": {
+   "commits": 14,
+   "days": 182,
+   "per_day": 0.077,
+   "first": "2024-01-07"
+  }
  },
  "MadIPMBenchmark": {
   "repo": "madsuite-org/MadIPMBenchmark.jl",
@@ -1586,7 +1988,13 @@
    "SparseMatricesCOO",
    "TOML"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 4,
+   "days": 28,
+   "per_day": 0.143,
+   "first": "2026-11-17"
+  }
  },
  "MadNCL": {
   "repo": "madsuite-org/MadNCL.jl",
@@ -1611,7 +2019,13 @@
   ],
   "weakdeps": [
    "CUDA"
-  ]
+  ],
+  "activity": {
+   "commits": 11,
+   "days": 182,
+   "per_day": 0.06,
+   "first": "2025-10-08"
+  }
  },
  "MadNLP": {
   "repo": "madsuite-org/MadNLP.jl",
@@ -1639,7 +2053,13 @@
   ],
   "weakdeps": [
    "MathOptInterface"
-  ]
+  ],
+  "activity": {
+   "commits": 127,
+   "days": 182,
+   "per_day": 0.698,
+   "first": "2020-09-16"
+  }
  },
  "MadNLPBenchmark": {
   "repo": "madsuite-org/MadNLPBenchmark.jl",
@@ -1677,7 +2097,13 @@
    "TOML",
    "cuMadNLP"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 73,
+   "days": 182,
+   "per_day": 0.401,
+   "first": "2023-12-08"
+  }
  },
  "MadNLPCore": {
   "repo": "madsuite-org/MadNLP.jl",
@@ -1700,7 +2126,13 @@
   "weakdeps": [
    "CUDACore",
    "GPUArraysCore"
-  ]
+  ],
+  "activity": {
+   "commits": 47,
+   "days": 39,
+   "per_day": 1.205,
+   "first": "2026-11-06"
+  }
  },
  "MadNLPGraph": {
   "repo": "madsuite-org/MadNLPGraph.jl",
@@ -1720,7 +2152,13 @@
    "Metis",
    "Plasmo"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2021-12-27"
+  }
  },
  "MadNLPTests": {
   "repo": "madsuite-org/MadNLP.jl",
@@ -1743,7 +2181,13 @@
    "SparseArrays",
    "Test"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 4,
+   "days": 39,
+   "per_day": 0.103,
+   "first": "2026-11-06"
+  }
  },
  "MadTrust": {
   "repo": "madsuite-org/MadTrust.jl",
@@ -1762,7 +2206,13 @@
    "NLPModels",
    "Printf"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 3,
+   "days": 14,
+   "per_day": 0.214,
+   "first": "2026-12-02"
+  }
  },
  "MathOptEnzyme": {
   "repo": "exanauts/MathOptEnzyme.jl",
@@ -1784,7 +2234,13 @@
    "SparseArrays",
    "Symbolics"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2023-06-15"
+  }
  },
  "MittelmannHelper": {
   "repo": "madsuite-org/ExaMittelmann.jl",
@@ -1805,7 +2261,13 @@
   ],
   "weakdeps": [
    "JuMP"
-  ]
+  ],
+  "activity": {
+   "commits": 4,
+   "days": 48,
+   "per_day": 0.083,
+   "first": "2026-10-28"
+  }
  },
  "MtlMadNLP": {
   "repo": "madsuite-org/MadNLP.jl",
@@ -1827,7 +2289,13 @@
    "PrecompileTools",
    "SparseDirectSolver"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 4,
+   "days": 14,
+   "per_day": 0.286,
+   "first": "2026-12-13"
+  }
  },
  "NLPModelsExtensions": {
   "repo": "madsuite-org/NLPModelsExtensions.jl",
@@ -1843,7 +2311,13 @@
   "deps": [
    "NLPModels"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 7,
+   "days": 65,
+   "per_day": 0.108,
+   "first": "2026-10-11"
+  }
  },
  "NonparametricVecchia": {
   "repo": "exanauts/NonparametricVecchia.jl",
@@ -1868,7 +2342,13 @@
    "MadNLP",
    "StaticArrays",
    "Vecchia"
-  ]
+  ],
+  "activity": {
+   "commits": 6,
+   "days": 182,
+   "per_day": 0.033,
+   "first": "2025-02-11"
+  }
  },
  "OneMadNLP": {
   "repo": "madsuite-org/MadNLP.jl",
@@ -1889,7 +2369,13 @@
    "SparseDirectSolver",
    "oneAPI"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 4,
+   "days": 14,
+   "per_day": 0.286,
+   "first": "2026-12-13"
+  }
  },
  "PFKernels": {
   "repo": "exanauts/PFKernels.jl",
@@ -1900,16 +2386,22 @@
   "archived": false,
   "fork": false,
   "name": "PFKernels",
-  "subdir": "oneapi",
+  "subdir": "amd",
   "version": "0.1.0",
   "deps": [
+   "AMDGPU",
    "ForwardDiff",
    "GPUArrays",
    "Printf",
-   "SparseArrays",
-   "oneAPI"
+   "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2020-10-19"
+  }
  },
  "ParametricNLPModels": {
   "repo": "madsuite-org/ParametricNLPModels.jl",
@@ -1926,7 +2418,13 @@
    "NLPModels",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 7,
+   "days": 182,
+   "per_day": 0.038,
+   "first": "2026-02-02"
+  }
  },
  "PowerParsers": {
   "repo": "exanauts/PowerParsers.jl",
@@ -1943,7 +2441,13 @@
    "LinearAlgebra",
    "Memento"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2022-01-06"
+  }
  },
  "ProxAL": {
   "repo": "exanauts/ProxAL.jl",
@@ -1974,7 +2478,13 @@
    "SparseArrays",
    "TOML"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2020-01-24"
+  }
  },
  "RocMadNLP": {
   "repo": "madsuite-org/MadNLP.jl",
@@ -1996,7 +2506,13 @@
    "PrecompileTools",
    "SparseDirectSolver"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 4,
+   "days": 14,
+   "per_day": 0.286,
+   "first": "2026-12-13"
+  }
  },
  "SchurDecomposition": {
   "repo": "exanauts/SchurDecomposition.jl",
@@ -2026,7 +2542,13 @@
    "NLPModels",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2022-04-22"
+  }
  },
  "Simplex": {
   "repo": "exanauts/Simplex.jl",
@@ -2050,7 +2572,13 @@
    "Test",
    "TimerOutputs"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2020-03-09"
+  }
  },
  "SparseDirectSolver": {
   "repo": "exanauts/SparseDirectSolver.jl",
@@ -2082,7 +2610,13 @@
    "cuSOLVER",
    "cuSPARSE",
    "oneAPI"
-  ]
+  ],
+  "activity": {
+   "commits": 131,
+   "days": 75,
+   "per_day": 1.747,
+   "first": "2026-10-01"
+  }
  },
  "SqpSolver": {
   "repo": "exanauts/SqpSolver.jl",
@@ -2103,7 +2637,13 @@
    "Printf",
    "SparseArrays"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2021-10-18"
+  }
  },
  "TorchNLPModels": {
   "repo": "exanauts/TorchNLPModels.jl",
@@ -2126,7 +2666,13 @@
   ],
   "weakdeps": [
    "MadNLP"
-  ]
+  ],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2025-03-18"
+  }
  },
  "acopf": {
   "repo": "exanauts/acopf.jl",
@@ -2152,7 +2698,13 @@
    "SparseDiffTools",
    "TimerOutputs"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 0,
+   "days": 182,
+   "per_day": 0.0,
+   "first": "2019-12-27"
+  }
  },
  "libMad": {
   "repo": "madsuite-org/libMad",
@@ -2185,6 +2737,12 @@
    "Preferences",
    "SolverCore"
   ],
-  "weakdeps": []
+  "weakdeps": [],
+  "activity": {
+   "commits": 14,
+   "days": 182,
+   "per_day": 0.077,
+   "first": "2025-08-20"
+  }
  }
 }

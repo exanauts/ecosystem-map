@@ -28,6 +28,8 @@ DEFAULT_REGION_AT = {"modeling": (310, 330), "solvers": (600, 330), "linalg": (9
                      "power": (850, 610), "bench": (340, 620), "frontier": (600, 620)}
 DEFAULT_KINGDOM_AT = {"jump": (75, 330), "jso": (150, 95), "gpu": (1115, 300),
                       "classic": (1040, 95), "enzyme": (75, 560), "mpi": (1115, 560)}
+# activity heat 0..5: cold hearth to roaring fire
+HEAT = ["#9aa3a8", "#f1e08a", "#f3c04f", "#ef9433", "#e2622a", "#c02a26"]
 TIER_SIZE = {1: 42, 2: 30, 3: 21, 4: 16}
 TIER_FONT = {1: 17, 2: 12.5, 3: 9, 4: 7.5}
 KIND_NAMES = {"citadel": "Capital: a core package", "castle": "Solver", "town": "Package",
@@ -68,7 +70,9 @@ def load(cfg_path, inv_path):
         tier = c.get("tier") or (1 if s >= 150 else 2 if s >= 40 else 3 if s >= 5 else 4)
         pk[name] = dict(name=name, label=c.get("label", name), region=c["region"], kind=c.get("kind", "town"),
                         tier=tier, status=status, note=c.get("note") or p["description"], at=c.get("at"),
-                        repo=p["repo"])
+                        repo=p["repo"], per_day=p.get("activity", {}).get("per_day", 0.0),
+                        heat=sum(p.get("activity", {}).get("per_day", 0.0) >= t
+                                 for t in cfg.get("activity", {}).get("levels", [0.05, 0.2, 0.5, 1, 2])))
     alias = cfg.get("aliases", {})
     km = {m: k for k, d in cfg["kingdoms"].items() for m in d["match"]}
     g = nx.DiGraph()
@@ -126,7 +130,7 @@ def layout(cfg, pk, g, W, H, seed=7):
     for n in names:
         p = pk[n]; sz, f = TIER_SIZE[p["tier"]], TIER_FONT[p["tier"]]
         top.append(sz * 0.8 + 4); bot.append(f + 17)
-        hw.append(max(sz * 0.6, label_w(p) / 2, note_w(p) / 2) + 5)
+        hw.append(max(sz * 0.75, label_w(p) / 2, note_w(p) / 2) + 9)
     top, bot, hw = map(np.array, (top, bot, hw))
     off = (bot - top) / 2   # box centre relative to anchor
     hh = (top + bot) / 2
@@ -134,9 +138,14 @@ def layout(cfg, pk, g, W, H, seed=7):
         names.append("R:" + r); idx["R:" + r] = len(names) - 1
         X = np.vstack([X, [x, y]]); cen = np.vstack([cen, [x, y]]); pinned = np.append(pinned, True)
         hw = np.append(hw, measure(cfg["regions"][r]["label"].upper(), 13, "deco", 2.5) / 2 + 8); hh = np.append(hh, 15); off = np.append(off, -1)
+    # poster furniture (legend, compass) as fixed obstacles: (cx, cy, half-w, half-h)
+    for i, (x, y, a, b) in enumerate([(W - 182, H - 128, 175, 118), (80, H - 95, 60, 60)]):
+        names.append(f"F:{i}"); idx[f"F:{i}"] = len(names) - 1
+        X = np.vstack([X, [x, y]]); cen = np.vstack([cen, [x, y]]); pinned = np.append(pinned, True)
+        hw = np.append(hw, a); hh = np.append(hh, b); off = np.append(off, 0)
     und = g.to_undirected()
     E = [(idx[a], idx[b], pk[a]["region"] == pk[b]["region"]) for a, b in und.edges() if a in idx and b in idx]
-    for it in range(1500):
+    for it in range(2500):
         F = np.zeros_like(X)
         C = X + np.c_[np.zeros(len(X)), off]
         d = C[:, None, :] - C[None, :, :]
@@ -149,11 +158,11 @@ def layout(cfg, pk, g, W, H, seed=7):
         wgt = np.where(pinned[None, :], 0.6, 0.25)
         F[:, 0] += (wgt * push_x).sum(1)
         F[:, 1] += (wgt * push_y).sum(1)
-        if it > 1100:  # final phase: only resolve overlaps
+        if it > 1700:  # final phase: only resolve overlaps
             F[pinned] = 0
             X += np.clip(F, -6, 6)
-            X[:, 0] = np.clip(X[:, 0], 170, W - 170)
-            X[:, 1] = np.clip(X[:, 1], 175, H - 80)
+            X[~pinned, 0] = np.clip(X[~pinned, 0], 170, W - 170)
+            X[~pinned, 1] = np.clip(X[~pinned, 1], 175, H - 80)
             continue
         for i, j, same in E:
             v = X[j] - X[i]
@@ -163,9 +172,9 @@ def layout(cfg, pk, g, W, H, seed=7):
         F += 0.006 * (cen - X)
         F[pinned] = 0
         X += np.clip(F, -6, 6)
-        X[:, 0] = np.clip(X[:, 0], 170, W - 170)
-        X[:, 1] = np.clip(X[:, 1], 175, H - 80)
-    return {n: (float(X[idx[n], 0]), float(X[idx[n], 1])) for n in names if not n.startswith("R:")}, rat
+        X[~pinned, 0] = np.clip(X[~pinned, 0], 170, W - 170)
+        X[~pinned, 1] = np.clip(X[~pinned, 1], 175, H - 80)
+    return {n: (float(X[idx[n], 0]), float(X[idx[n], 1])) for n in names if n in pk}, rat
 
 
 # ───────────────────────────── geometry ─────────────────────────────
@@ -222,7 +231,7 @@ def land(cfg, pk, pos, rat, W, H, rng):
     kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
     tw = max(measure(cfg["title"], 25, "deco") + 80, 300) / 2
     furniture = [Point(p).buffer(48) for p in kat.values()]
-    furniture += [Polygon([(W - 345, H - 205), (W - 20, H - 205), (W - 20, H - 20), (W - 345, H - 20)]).buffer(10),  # legend
+    furniture += [Polygon([(W - 345, H - 237), (W - 20, H - 237), (W - 20, H - 20), (W - 345, H - 20)]).buffer(10),  # legend
                   Point(80, H - 95).buffer(55),  # compass
                   Polygon([(W / 2 - tw, 20), (W / 2 + tw, 20), (W / 2 + tw, 140), (W / 2 - tw, 140)]).buffer(8)]  # title
     cont = cont.difference(unary_union(furniture))
@@ -442,7 +451,10 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
          .deco{font-family:'Cinzel Decorative',serif;font-weight:bold}
          .it{font-style:italic}
          </style>""",
-         f'<image x="0" y="0" width="{W}" height="{H}" preserveAspectRatio="none" xlink:href="data:image/png;base64,{bg}"/>']
+         f'<image x="0" y="0" width="{W}" height="{H}" preserveAspectRatio="none" xlink:href="data:image/png;base64,{bg}"/>',
+         "<defs>" + "".join(f'<radialGradient id="heat{i}"><stop offset="0" stop-color="{c}" stop-opacity="{.95 if i else .7}"/>'
+                            f'<stop offset=".55" stop-color="{c}" stop-opacity="{.75 if i else .45}"/>'
+                            f'<stop offset="1" stop-color="{c}" stop-opacity="0"/></radialGradient>' for i, c in enumerate(HEAT)) + "</defs>"]
     # sea
     sea = Polygon([(25, 25), (W - 25, 25), (W - 25, H - 25), (25, H - 25)]).difference(cont)
     o.append(f'<path d="{path_d(sea)}" fill="#a9c6c4" opacity=".55" fill-rule="evenodd"/>')
@@ -533,12 +545,14 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     # settlements
     for n in sorted(pos, key=lambda n: pos[n][1]):
         p = pk[n]; x, y = pos[n]; s = TIER_SIZE[p["tier"]]; f = TIER_FONT[p["tier"]]
-        o.append(f'<g><title>{escape(p["repo"])}</title>{icon(p["kind"], x, y, s, p["status"])}')
+        r = s * (0.62 + 0.06 * p["heat"])
+        glow = f'<ellipse cx="{x:.1f}" cy="{y - s * .32:.1f}" rx="{r * 1.15:.1f}" ry="{r:.1f}" fill="url(#heat{p["heat"]})"/>'
+        o.append(f'<g><title>{escape(p["repo"])}: {p["per_day"]:.2f} commits/day</title>{glow}{icon(p["kind"], x, y, s, p["status"])}')
         o.append(text(x, y + f + 2, display_label(p), f, "sc halo"))
         for i, ln in enumerate(note_lines(p)):
             o.append(text(x, y + f + 7.5 + i * 4.6, ln, 4.1, "it halo", extra='opacity=".9"'))
         o.append("</g>")
-    o += cartouche(cfg, W), legend(W, H), compass(80, H - 95), footer(cfg, W, H)
+    o += cartouche(cfg, W), legend(W, H, cfg.get("activity", {}).get("levels", [0.05, 0.2, 0.5, 1, 2])), compass(80, H - 95), footer(cfg, W, H)
     o.append(f'<image x="0" y="0" width="{W}" height="{H}" preserveAspectRatio="none" xlink:href="data:image/png;base64,{ov}"/>')
     o.append(f'<rect x="18" y="18" width="{W - 36}" height="{H - 36}" fill="none" stroke="{INK}" stroke-width="2.2"/>'
              f'<rect x="23" y="23" width="{W - 46}" height="{H - 46}" fill="none" stroke="{INK}" stroke-width=".6"/>')
@@ -567,8 +581,8 @@ def cartouche(cfg, W):
             + "</g>")
 
 
-def legend(W, H):
-    x0, y0, w, h = W - 330, H - 190, 300, 160
+def legend(W, H, levels=(0.05, 0.2, 0.5, 1, 2)):
+    x0, y0, w, h = W - 330, H - 222, 300, 192
     o = [f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="4" fill="#f4e7c6" stroke="{INK}" stroke-width="1" opacity=".95"/>',
          text(x0 + w / 2, y0 + 12, "LEGEND", 8, "deco", extra='letter-spacing="1.5"')]
     kinds = list(KIND_NAMES.items())
@@ -581,6 +595,15 @@ def legend(W, H):
     o.append(f'<path d="M{x0 + 160},{ly} h22" stroke="#5c4a7a" stroke-width=".8" stroke-dasharray=".8 2"/>' + text(x0 + 186, ly + 1.5, "Trade route: external dependency", 4.6, anchor="start"))
     o.append(icon("castle", x0 + 20, ly + 21, 11, "ruins") + text(x0 + 32, ly + 18, "Ruins: no longer developed", 4.6, anchor="start"))
     o.append(icon("castle", x0 + 170, ly + 21, 11, "legacy") + text(x0 + 182, ly + 18, "Legacy: maintained, not expanding", 4.6, anchor="start"))
+    hy = ly + 36
+    o.append(text(x0 + w / 2, hy, "Hearth fire: commits per day, last 6 months (or since founding)", 4.8, "it"))
+    bounds = ["0"] + [f"{t:g}" for t in levels]
+    sw = (w - 30) / len(HEAT)
+    for i, c in enumerate(HEAT):
+        cx = x0 + 15 + sw * (i + .5)
+        o.append(f'<ellipse cx="{cx:.1f}" cy="{hy + 10:.1f}" rx="{sw * .42:.1f}" ry="5" fill="url(#heat{i})"/>')
+        lab = f"< {levels[0]:g}" if i == 0 else f"≥ {levels[-1]:g}" if i == len(HEAT) - 1 else f"{bounds[i]}–{bounds[i + 1]}"
+        o.append(text(cx, hy + 21, lab, 4.2))
     return "".join(o)
 
 

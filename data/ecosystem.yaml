@@ -36,6 +36,13 @@ sources:
 
 status_rules: {dormant_after_days: 365, ruins_after_days: 1095}
 
+# Activity glow: human commits per day touching the package (its subfolder in a
+# monorepo), over the window or since the package's first commit if younger.
+# Bot commits (CompatHelper, dependabot, TagBot, github-actions) don't count.
+activity:
+  window_days: 182
+  levels: [0.05, 0.2, 0.5, 1.0, 2.0]   # commits/day for 1..5 lit torches
+
 regions:
   modeling:  {label: "The Modeling Plains",      terrain: grassland, blurb: "Where problems are written down"}
   solvers:   {label: "The Solver Highlands",     terrain: mountains, blurb: "Interior points and the paths through them"}

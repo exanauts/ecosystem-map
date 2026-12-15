@@ -7,7 +7,7 @@ Writes data/inventory.json: one entry per Julia package (a Project.toml with a
 
     python tools/crawl.py [--config data/ecosystem.yaml] [--out data/inventory.json]
 """
-import argparse, json, os, subprocess, sys, tempfile, tomllib
+import argparse, datetime, json, os, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 
 import yaml
@@ -37,7 +37,7 @@ def repo_meta(full):
 def project_files(full, branch, workdir):
     """Sparse, blobless clone; check out only Project.toml files."""
     d = Path(workdir) / full.replace("/", "__")
-    subprocess.run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout",
+    subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout",
                     "-b", branch, f"https://github.com/{full}", str(d)], check=True, stderr=subprocess.DEVNULL)
     names = subprocess.check_output(["git", "-C", str(d), "ls-tree", "-r", "--name-only", "HEAD"],
                                     text=True).split()
@@ -45,7 +45,30 @@ def project_files(full, branch, workdir):
             and not SKIP_DIRS & {p.lower() for p in n.split("/")[:-1]}]
     if want:
         subprocess.run(["git", "-C", str(d), "checkout", "-q", "HEAD", "--", *want], check=True)
-    return [(n, d / n) for n in want]
+    return d, [(n, d / n) for n in want]
+
+
+BOTS = ("[bot]", "CompatHelper", "github-actions", "dependabot", "JuliaTagBot")
+
+
+def activity(repo_dir, subdir, window_days):
+    """Human commits per day on the default branch touching `subdir`, over the
+    last `window_days` days or since the package's first commit if younger."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    since = now - datetime.timedelta(days=window_days)
+    path = ["--", subdir] if subdir else []
+    log = subprocess.check_output(["git", "-C", str(repo_dir), "log", "--format=%ct%x09%an%x09%ae", *path],
+                                  text=True).splitlines()
+    rows = [l.split("\t") for l in log if l]
+    if not rows:
+        return dict(commits=0, days=window_days, per_day=0.0, first=None)
+    first = datetime.datetime.fromtimestamp(int(rows[-1][0]), datetime.timezone.utc)
+    start = max(since, first)
+    n = sum(1 for t, an, ae in rows
+            if datetime.datetime.fromtimestamp(int(t), datetime.timezone.utc) >= start
+            and not any(b.lower() in (an + ae).lower() for b in BOTS))
+    days = max((now - start).days, 14)   # don't let a week-old repo spike
+    return dict(commits=n, days=days, per_day=round(n / days, 3), first=first.date().isoformat())
 
 
 def meta(r):
@@ -68,6 +91,7 @@ def main():
     for full in src.get("repos", []):
         repos.setdefault(full, repo_meta(full))
     skip = set(src.get("skip_repos", []))
+    window = cfg.get("activity", {}).get("window_days", 182)
 
     pkgs = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -75,7 +99,7 @@ def main():
             if full in skip or r.get("private") or r["fork"]:
                 continue
             try:
-                files = project_files(full, r["default_branch"], tmp)
+                repo_dir, files = project_files(full, r["default_branch"], tmp)
             except subprocess.CalledProcessError:
                 print(f"skip {full}: clone failed (empty repo?)", file=sys.stderr)
                 continue
@@ -93,7 +117,11 @@ def main():
                     continue  # same name in two repos: keep the most recently pushed
                 pkgs[name] = dict(meta(r), name=name, subdir="" if sub == "." else sub,
                                   version=t.get("version"), deps=sorted(t.get("deps", {})),
-                                  weakdeps=sorted(t.get("weakdeps", {})))
+                                  weakdeps=sorted(t.get("weakdeps", {})),
+                                  # a monorepo's namesake package (MadNLP in MadNLP.jl) gets the whole
+                                  # repo's history, since moves into subfolders cut path history
+                                  activity=activity(repo_dir, "" if sub == "." or full.split("/")[1].removesuffix(".jl") == name
+                                                    else sub, window))
     json.dump(dict(sorted(pkgs.items())), open(a.out, "w"), indent=1)
     print(f"{len(pkgs)} packages from {len(repos)} repos -> {a.out}")
 
