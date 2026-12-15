@@ -1,12 +1,10 @@
-# Variant map: the main ecosystem plus the MIT Shin group's CO2 capture work.
-#   python tools/render.py --config data/maps/co2-capture.yaml --out build/co2-capture
+# Variant map for the HPC4EI project: the main ecosystem plus the MIT Shin
+# group's process models and flowsheet.
+#   python tools/render.py --config data/maps/hpc4ei.yaml --out build/hpc4ei
 # Both repos are private, so they are entered by hand under sources.manual
 # (deps from their Project.toml) and need no crawl. Activity glow is omitted
 # for hand-entered packages unless an `activity` snapshot is given.
 extends: ../ecosystem.yaml
-
-title: "The Realm of MadSuite & ExaNauts"
-subtitle: "GPU-accelerated optimization in Julia, and the road to carbon capture"
 
 sources:
   manual:

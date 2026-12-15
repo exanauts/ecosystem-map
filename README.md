@@ -41,5 +41,5 @@ regions or packages. Repos the crawler cannot read (private ones) go under
 without an activity glow.
 
 ```sh
-python tools/render.py --config data/maps/co2-capture.yaml --out build/co2-capture
+python tools/render.py --config data/maps/hpc4ei.yaml --out build/hpc4ei
 ```
