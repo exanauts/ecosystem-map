@@ -16,6 +16,8 @@ cfg_path = sys.argv[1] if len(sys.argv) > 1 else "data/ecosystem.yaml"
 inv_path = sys.argv[2] if len(sys.argv) > 2 else "data/inventory.json"
 cfg = load_config(cfg_path)
 inv = json.load(open(inv_path))
+inv.update({n: dict(repo=m["repo"], deps=m.get("deps", []), pushed="2100-01-01")
+            for n, m in cfg.get("sources", {}).get("manual", {}).items()})
 cur = cfg["packages"]
 regions = set(cfg["regions"])
 known_ext = {m for k in cfg["kingdoms"].values() for m in k["match"]} | set(cfg.get("aliases", {}))

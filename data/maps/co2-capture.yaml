@@ -1,15 +1,34 @@
 # Variant map: the main ecosystem plus the MIT Shin group's CO2 capture work.
-#   python tools/crawl.py  --config data/maps/co2-capture.yaml --out data/inventory-co2-capture.json
-#   python tools/render.py --config data/maps/co2-capture.yaml --inventory data/inventory-co2-capture.json --out build/co2-capture
+#   python tools/render.py --config data/maps/co2-capture.yaml --out build/co2-capture
+# Both repos are private, so they are entered by hand under sources.manual
+# (deps from their Project.toml) and need no crawl. Activity glow is omitted
+# for hand-entered packages.
 extends: ../ecosystem.yaml
 
+title: "The Realm of MadSuite & ExaNauts"
 subtitle: "GPU-accelerated optimization in Julia, and the road to carbon capture"
 
 sources:
-  repos:
-    - mit-shin-group/CO2_capture
-    - mit-shin-group/Exa_CO2_Capture_flowsheet
+  manual:
+    ExaProcessModels:
+      repo: mit-shin-group/CO2_capture
+      description: "MEA-based CO2 capture process models under uncertain flue gas, from JuMP toward ExaModels"
+      deps: [CUDA, CUDSS, ExaModels, HSL, HSL_jll, Ipopt, JuMP, KernelAbstractions, MadCore, MadNLP,
+             MadNLPCore, MadNLPGPU, NLPModels, NLPModelsIpopt, NLPModelsJuMP, cuMadNLP]
+    ExaCO2CaptureFlowsheet:
+      repo: mit-shin-group/Exa_CO2_Capture_flowsheet
+      description: "A GPU-resident closed-loop MEA capture plant, simulated, operated or designed over flue gas scenarios"
+      deps: [CUDA, CUDSS, ExaModels, KernelAbstractions, MadNLP, MadNLPGPU, MadNLPHSL, NLPModels,
+             ShiftedKKT, SparseDirectSolver]
+    ShiftedKKT:
+      repo: madsuite-org/ShiftedKKT.jl
+      description: "KKT system solver used by the capture flowsheet"
+      deps: []
 
-# Both repos settle in the Frontier; package names and kinds are filled in
-# once the repos can be crawled (they are private).
-packages: {}
+aliases:
+  cuMadNLP: CuMadNLP
+
+packages:
+  ExaProcessModels:       {region: frontier, kind: town, tier: 2, label: "ExaProcessModels", note: "MEA CO2 capture process models, JuMP toward ExaModels"}
+  ExaCO2CaptureFlowsheet: {region: frontier, kind: castle, tier: 2, label: "CO2 Capture Flowsheet", note: "GPU-resident MEA capture plant: simulate, operate, design"}
+  ShiftedKKT:             {region: linalg, kind: forge, note: "KKT solver behind the capture flowsheet"}

@@ -32,3 +32,14 @@ To add a package from outside the orgs, list its repo under `sources.repos`.
 To add a package to the map, give it a `region` and `kind` under `packages`.
 
 The scheduled regeneration workflow is next.
+
+## Variant maps
+
+A config in `data/maps/` can `extends: ../ecosystem.yaml` and add sources,
+regions or packages. Repos the crawler cannot read (private ones) go under
+`sources.manual` with their deps copied from `Project.toml`; they are drawn
+without an activity glow.
+
+```sh
+python tools/render.py --config data/maps/co2-capture.yaml --out build/co2-capture
+```

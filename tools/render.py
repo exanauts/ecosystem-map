@@ -53,11 +53,23 @@ def measure(s, size, cls="", spacing=0.0):
 
 # ───────────────────────────── data ─────────────────────────────
 
+def manual_packages(cfg):
+    """Packages entered by hand under `sources.manual` (repos the crawler cannot read)."""
+    out = {}
+    for name, m in cfg.get("sources", {}).get("manual", {}).items():
+        out[name] = dict(name=name, repo=m["repo"], url=f"https://github.com/{m['repo']}",
+                         description=m.get("description", ""), stars=m.get("stars", 0),
+                         pushed=m.get("pushed", datetime.date.today().isoformat()), archived=False, fork=False,
+                         subdir="", version=None, deps=m.get("deps", []), weakdeps=[], activity=m.get("activity"))
+    return out
+
+
 def load(cfg_path, inv_path):
     import sys; sys.path.insert(0, str(Path(__file__).parent))
     from crawl import load_config
     cfg = load_config(cfg_path)
     inv = json.load(open(inv_path))
+    inv.update(manual_packages(cfg))
     rules = cfg.get("status_rules", {})
     today = datetime.date.today()
     pk = {}
@@ -72,8 +84,8 @@ def load(cfg_path, inv_path):
         tier = c.get("tier") or (1 if s >= 150 else 2 if s >= 40 else 3 if s >= 5 else 4)
         pk[name] = dict(name=name, label=c.get("label", name), region=c["region"], kind=c.get("kind", "town"),
                         tier=tier, status=status, note=c.get("note") or p["description"], at=c.get("at"),
-                        repo=p["repo"], per_day=p.get("activity", {}).get("per_day", 0.0),
-                        heat=sum(p.get("activity", {}).get("per_day", 0.0) >= t
+                        repo=p["repo"], per_day=(p.get("activity") or {}).get("per_day", 0.0),
+                        heat=None if p.get("activity") is None else sum(p["activity"]["per_day"] >= t
                                  for t in cfg.get("activity", {}).get("levels", [0.05, 0.2, 0.5, 1, 2])))
     alias = cfg.get("aliases", {})
     km = {m: k for k, d in cfg["kingdoms"].items() for m in d["match"]}
@@ -176,7 +188,19 @@ def layout(cfg, pk, g, W, H, seed=7):
         X += np.clip(F, -6, 6)
         X[~pinned, 0] = np.clip(X[~pinned, 0], 170, W - 170)
         X[~pinned, 1] = np.clip(X[~pinned, 1], 175, H - 80)
-    return {n: (float(X[idx[n], 0]), float(X[idx[n], 1])) for n in names if n in pk}, rat
+    C = X + np.c_[np.zeros(len(X)), off]
+    d = np.abs(C[:, None, :] - C[None, :, :])
+    ov = np.clip(hw[:, None] + hw[None, :] - d[..., 0], 0, None) * np.clip(hh[:, None] + hh[None, :] - d[..., 1], 0, None)
+    np.fill_diagonal(ov, 0)
+    return {n: (float(X[idx[n], 0]), float(X[idx[n], 1])) for n in names if n in pk}, rat, float(ov.sum() / 2)
+
+
+def best_layout(cfg, pk, g, W, H, tries=8):
+    """Run the layout from several seeds and keep the one with least overlap."""
+    seeds = [cfg["layout_seed"]] if "layout_seed" in cfg else range(1, tries + 1)
+    best = min((layout(cfg, pk, g, W, H, seed) + (seed,) for seed in seeds), key=lambda r: r[2])
+    print(f"layout seed {best[3]}, overlap {best[2]:.0f} mm²")
+    return best[0], best[1]
 
 
 # ───────────────────────────── geometry ─────────────────────────────
@@ -547,8 +571,8 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     # settlements
     for n in sorted(pos, key=lambda n: pos[n][1]):
         p = pk[n]; x, y = pos[n]; s = TIER_SIZE[p["tier"]]; f = TIER_FONT[p["tier"]]
-        r = s * (0.62 + 0.06 * p["heat"])
-        glow = f'<ellipse cx="{x:.1f}" cy="{y - s * .32:.1f}" rx="{r * 1.15:.1f}" ry="{r:.1f}" fill="url(#heat{p["heat"]})"/>'
+        r = s * (0.62 + 0.06 * (p["heat"] or 0))
+        glow = "" if p["heat"] is None else f'<ellipse cx="{x:.1f}" cy="{y - s * .32:.1f}" rx="{r * 1.15:.1f}" ry="{r:.1f}" fill="url(#heat{p["heat"]})"/>'
         o.append(f'<g><title>{escape(p["repo"])}: {p["per_day"]:.2f} commits/day</title>{glow}{icon(p["kind"], x, y, s, p["status"])}')
         o.append(text(x, y + f + 2, display_label(p), f, "sc halo"))
         for i, ln in enumerate(note_lines(p)):
@@ -641,7 +665,7 @@ def main():
     W, H = SIZES[cfg.get("poster", {}).get("size", "A0")]
     if cfg.get("poster", {}).get("orientation") == "portrait":
         W, H = H, W
-    pos, rat = layout(cfg, pk, g, W, H)
+    pos, rat = best_layout(cfg, pk, g, W, H)
     out = Path(a.out); out.mkdir(exist_ok=True)
     json.dump({"packages": pos, "regions": rat}, open(out / "layout.json", "w"), indent=1)
     svg = render(cfg, pk, g, pos, rat, W, H)
