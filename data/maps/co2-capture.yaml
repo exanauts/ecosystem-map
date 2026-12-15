@@ -1,0 +1,15 @@
+# Variant map: the main ecosystem plus the MIT Shin group's CO2 capture work.
+#   python tools/crawl.py  --config data/maps/co2-capture.yaml --out data/inventory-co2-capture.json
+#   python tools/render.py --config data/maps/co2-capture.yaml --inventory data/inventory-co2-capture.json --out build/co2-capture
+extends: ../ecosystem.yaml
+
+subtitle: "GPU-accelerated optimization in Julia, and the road to carbon capture"
+
+sources:
+  repos:
+    - mit-shin-group/CO2_capture
+    - mit-shin-group/Exa_CO2_Capture_flowsheet
+
+# Both repos settle in the Frontier; package names and kinds are filled in
+# once the repos can be crawled (they are private).
+packages: {}

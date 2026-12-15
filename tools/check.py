@@ -7,10 +7,15 @@ there is anything uncurated, so CI can open a PR asking for curation.
 """
 import json, sys
 from collections import Counter
-import yaml
+from pathlib import Path
 
-cfg = yaml.safe_load(open("data/ecosystem.yaml"))
-inv = json.load(open("data/inventory.json"))
+sys.path.insert(0, str(Path(__file__).parent))
+from crawl import load_config
+
+cfg_path = sys.argv[1] if len(sys.argv) > 1 else "data/ecosystem.yaml"
+inv_path = sys.argv[2] if len(sys.argv) > 2 else "data/inventory.json"
+cfg = load_config(cfg_path)
+inv = json.load(open(inv_path))
 cur = cfg["packages"]
 regions = set(cfg["regions"])
 known_ext = {m for k in cfg["kingdoms"].values() for m in k["match"]} | set(cfg.get("aliases", {}))

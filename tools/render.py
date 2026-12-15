@@ -54,7 +54,9 @@ def measure(s, size, cls="", spacing=0.0):
 # ───────────────────────────── data ─────────────────────────────
 
 def load(cfg_path, inv_path):
-    cfg = yaml.safe_load(open(cfg_path))
+    import sys; sys.path.insert(0, str(Path(__file__).parent))
+    from crawl import load_config
+    cfg = load_config(cfg_path)
     inv = json.load(open(inv_path))
     rules = cfg.get("status_rules", {})
     today = datetime.date.today()

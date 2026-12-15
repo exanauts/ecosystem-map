@@ -3,7 +3,8 @@
 
 Writes data/inventory.json: one entry per Julia package (a Project.toml with a
 `name`), with repo metadata and deps. Needs the `gh` CLI with a token
-(GH_TOKEN in CI). Only public repos are crawled.
+(GH_TOKEN in CI). Repos found through `orgs` are crawled only if public; a private repo is
+crawled only when listed by name under `sources.repos`.
 
     python tools/crawl.py [--config data/ecosystem.yaml] [--out data/inventory.json]
 """
@@ -77,12 +78,34 @@ def meta(r):
                 fork=r["fork"])
 
 
+def merge(base, over):
+    """Deep-merge two config dicts; lists under `sources` are concatenated."""
+    out = dict(base)
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = merge(out[k], v)
+        elif isinstance(v, list) and isinstance(out.get(k), list) and k in ("orgs", "repos", "skip_repos"):
+            out[k] = out[k] + [x for x in v if x not in out[k]]
+        else:
+            out[k] = v
+    return out
+
+
+def load_config(path):
+    """Load a map config; `extends: other.yaml` (relative path) inherits from another."""
+    cfg = yaml.safe_load(open(path))
+    if "extends" in cfg:
+        base = load_config(str(Path(path).parent / cfg.pop("extends")))
+        cfg = merge(base, cfg)
+    return cfg
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="data/ecosystem.yaml")
     ap.add_argument("--out", default="data/inventory.json")
     a = ap.parse_args()
-    cfg = yaml.safe_load(open(a.config))
+    cfg = load_config(a.config)
     src = cfg["sources"]
     repos = {}
     for org in src.get("orgs", []):
@@ -96,7 +119,8 @@ def main():
     pkgs = {}
     with tempfile.TemporaryDirectory() as tmp:
         for full, r in sorted(repos.items()):
-            if full in skip or r.get("private") or r["fork"]:
+            explicit = full in src.get("repos", [])
+            if full in skip or r["fork"] or (r.get("private") and not explicit):
                 continue
             try:
                 repo_dir, files = project_files(full, r["default_branch"], tmp)
