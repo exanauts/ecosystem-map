@@ -36,6 +36,19 @@ KIND_NAMES = {"citadel": "Capital: a core package", "castle": "Solver", "town": 
               "tower": "Tool or research add-on"}
 
 
+FONT_FILES = {"deco": "CinzelDecorative-Bold.ttf", "sc": "IMFeENsc28P.ttf", "it": "IMFeENit28P.ttf", "": "IMFeENrm28P.ttf"}
+_fonts = {}
+
+
+def measure(s, size, cls="", spacing=0.0):
+    """Width in mm of text `s` at font-size `size` (mm), from the real font metrics."""
+    from PIL import ImageFont
+    f = FONT_FILES.get(cls, FONT_FILES[""])
+    if f not in _fonts:
+        _fonts[f] = ImageFont.truetype(str(Path(__file__).resolve().parent.parent / "fonts" / f), 200)
+    return _fonts[f].getlength(s) * size / 200 + spacing * len(s)
+
+
 # ───────────────────────────── data ─────────────────────────────
 
 def load(cfg_path, inv_path):
@@ -77,8 +90,12 @@ def load(cfg_path, inv_path):
 
 # ───────────────────────────── layout ─────────────────────────────
 
+def display_label(p):
+    return p["label"] + {"ruins": " (ruins)", "legacy": " (legacy)"}.get(p["status"], "")
+
+
 def label_w(p):
-    return 0.62 * TIER_FONT[p["tier"]] * (len(p["label"]) + (9 if p["status"] in ("ruins", "legacy") else 0))
+    return measure(display_label(p), TIER_FONT[p["tier"]], "sc")
 
 
 def note_lines(p):
@@ -90,7 +107,7 @@ def note_lines(p):
 
 
 def note_w(p):
-    return max((0.42 * 4.1 * len(l) for l in note_lines(p)), default=0)
+    return max((measure(l, 4.1, "it") for l in note_lines(p)), default=0)
 
 
 def layout(cfg, pk, g, W, H, seed=7):
@@ -116,7 +133,7 @@ def layout(cfg, pk, g, W, H, seed=7):
     for r, (x, y) in rat.items():  # region names repel towns too
         names.append("R:" + r); idx["R:" + r] = len(names) - 1
         X = np.vstack([X, [x, y]]); cen = np.vstack([cen, [x, y]]); pinned = np.append(pinned, True)
-        hw = np.append(hw, 6.4 * len(cfg["regions"][r]["label"]) + 8); hh = np.append(hh, 15); off = np.append(off, -1)
+        hw = np.append(hw, measure(cfg["regions"][r]["label"].upper(), 13, "deco", 2.5) / 2 + 8); hh = np.append(hh, 15); off = np.append(off, -1)
     und = g.to_undirected()
     E = [(idx[a], idx[b], pk[a]["region"] == pk[b]["region"]) for a, b in und.edges() if a in idx and b in idx]
     for it in range(1500):
@@ -203,10 +220,11 @@ def land(cfg, pk, pos, rat, W, H, rng):
     frame = Polygon([(25, 25), (W - 25, 25), (W - 25, H - 25), (25, H - 25)])
     cont = cont.intersection(frame.buffer(-20))
     kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
+    tw = max(measure(cfg["title"], 25, "deco") + 80, 300) / 2
     furniture = [Point(p).buffer(48) for p in kat.values()]
     furniture += [Polygon([(W - 345, H - 205), (W - 20, H - 205), (W - 20, H - 20), (W - 345, H - 20)]).buffer(10),  # legend
                   Point(80, H - 95).buffer(55),  # compass
-                  Polygon([(W / 2 - 245, 20), (W / 2 + 245, 20), (W / 2 + 245, 140), (W / 2 - 245, 140)]).buffer(8)]  # title
+                  Polygon([(W / 2 - tw, 20), (W / 2 + tw, 20), (W / 2 + tw, 140), (W / 2 - tw, 140)]).buffer(8)]  # title
     cont = cont.difference(unary_union(furniture))
     cont = max(getattr(cont, "geoms", [cont]), key=lambda g: g.area) if cont.geom_type == "MultiPolygon" else cont
     vor = voronoi_diagram(MultiPoint(pts), envelope=frame.buffer(200))
@@ -380,6 +398,18 @@ def icon(kind, x, y, s, status):
 
 # ───────────────────────────── poster ─────────────────────────────
 
+def font_faces():
+    """Embed the fonts so the SVG looks the same in any browser or editor."""
+    fam = {"CinzelDecorative-Bold.ttf": ("Cinzel Decorative", "normal", "bold"),
+           "IMFeENsc28P.ttf": ("IM FELL English SC", "normal", "normal"),
+           "IMFeENit28P.ttf": ("IM FELL English", "italic", "normal"),
+           "IMFeENrm28P.ttf": ("IM FELL English", "normal", "normal")}
+    d = Path(__file__).resolve().parent.parent / "fonts"
+    return "".join(f"@font-face{{font-family:'{n}';font-style:{st};font-weight:{wt};"
+                   f"src:url(data:font/ttf;base64,{base64.b64encode((d / f).read_bytes()).decode()}) format('truetype')}}"
+                   for f, (n, st, wt) in fam.items())
+
+
 def text(x, y, s, size, cls="", anchor="middle", extra=""):
     if "halo" in cls.split():
         # cairo ignores paint-order, so draw the halo as its own element underneath
@@ -406,7 +436,7 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     bg, ov = textures(W, H, rng, 1.0)
     kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{W}mm" height="{H}mm" viewBox="0 0 {W} {H}">',
-         """<style>
+         "<style>" + font_faces() + """
          text{font-family:'IM FELL English','IM Fell English',serif;fill:#3b2a1a}
          .sc{font-family:'IM FELL English SC','IM Fell English SC',serif}
          .deco{font-family:'Cinzel Decorative',serif;font-weight:bold}
@@ -437,7 +467,7 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
         p = pk[n]; s = TIER_SIZE[p["tier"]]; lw = max(label_w(p), s) / 2 + 6
         keep.append(Polygon([(x - lw, y - s - 6), (x + lw, y - s - 6), (x + lw, y + TIER_FONT[p["tier"]] + 22), (x - lw, y + TIER_FONT[p["tier"]] + 22)]))
     for r, (x, y) in rat.items():
-        lw = 6.4 * len(cfg["regions"][r]["label"]) + 6
+        lw = measure(cfg["regions"][r]["label"].upper(), 13, "deco", 2.5) / 2 + 6
         keep.append(Polygon([(x - lw, y - 18), (x + lw, y - 18), (x + lw, y + 14), (x - lw, y + 14)]))
     keep = unary_union(keep)
     # roads (drawn under decorations' keep-outs but over terrain)
@@ -504,8 +534,7 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     for n in sorted(pos, key=lambda n: pos[n][1]):
         p = pk[n]; x, y = pos[n]; s = TIER_SIZE[p["tier"]]; f = TIER_FONT[p["tier"]]
         o.append(f'<g><title>{escape(p["repo"])}</title>{icon(p["kind"], x, y, s, p["status"])}')
-        lbl = p["label"] + (" (ruins)" if p["status"] == "ruins" else " (legacy)" if p["status"] == "legacy" else "")
-        o.append(text(x, y + f + 2, lbl, f, "sc halo"))
+        o.append(text(x, y + f + 2, display_label(p), f, "sc halo"))
         for i, ln in enumerate(note_lines(p)):
             o.append(text(x, y + f + 7.5 + i * 4.6, ln, 4.1, "it halo", extra='opacity=".9"'))
         o.append("</g>")
@@ -527,7 +556,9 @@ def path_d_lines(geom):
 
 
 def cartouche(cfg, W):
-    x, y, w, h = W / 2 - 230, 32, 460, 92
+    tw = max(measure(cfg["title"], 25, "deco"), measure(cfg.get("subtitle", ""), 10, "it"))
+    w, h = max(tw + 80, 300), 92   # 40 mm of parchment on each side of the title
+    x, y = W / 2 - w / 2, 32
     return (f'<g><path d="M{x},{y + 10} q0,-10 10,-10 h{w - 20} q10,0 10,10 v{h - 20} q0,10 -10,10 h{-(w - 20)} q-10,0 -10,-10Z" '
             f'fill="#f4e7c6" stroke="{INK}" stroke-width="1.4"/>'
             f'<path d="M{x + 6},{y + 14} q0,-8 8,-8 h{w - 28} q8,0 8,8 v{h - 28} q0,8 -8,8 h{-(w - 28)} q-8,0 -8,-8Z" fill="none" stroke="{INK}" stroke-width=".5"/>'
