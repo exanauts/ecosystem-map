@@ -584,7 +584,7 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
             o.append(text(sx, ly + i * 7.5, ln, 7, "sc halo"))
         o.append(text(sx, ly - 1 + len(lines) * 7.5, ", ".join(c["match"][:3]) + ("…" if len(c["match"]) > 3 else ""), 4.6, "it halo"))
     for r, (x, y) in hubs.items():
-        o.append(signpost(x, y))
+        o.append(signpost(x, y, 20))
     # settlements
     for n in sorted(pos, key=lambda n: pos[n][1]):
         p = pk[n]; x, y = pos[n]; s = TIER_SIZE[p["tier"]]; f = TIER_FONT[p["tier"]]
@@ -760,12 +760,11 @@ def draw_roads(pk, g, pos, hubs, kat, rng, kh=None, regions=None):
         for l2 in land_lines[i + 1:]:
             x = l1.intersection(l2)
             for pt in getattr(x, "geoms", [x]):
-                if pt.geom_type != "Point" or any(pt.distance(nd) < 9 for nd in nodes):
+                if pt.geom_type != "Point" or any(pt.distance(nd) < 18 for nd in nodes):
                     continue
-                if all(pt.distance(j) > 6 for j in junctions):
+                if all(pt.distance(j) > 14 for j in junctions):
                     junctions.append(pt)
-    marks = "".join(f'<circle cx="{j.x:.1f}" cy="{j.y:.1f}" r="2" fill="#efe4c9" stroke="#4a3b2c" stroke-width=".6"/>'
-                    f'<circle cx="{j.x:.1f}" cy="{j.y:.1f}" r=".7" fill="#4a3b2c"/>' for j in junctions)
+    marks = "".join(signpost(j.x, j.y, 8, 2) for j in junctions)
     used = {n for (_, a, b) in seg for n in (a, b) if n.startswith("G:")}
     marks += "".join(gate_icon(*gates[tuple(n[2:].split("|"))]) for n in sorted(used))
     return "".join("".join(layers[k]) for k in ("sea", "local", "path", "feeder", "highway")) + marks
@@ -778,12 +777,26 @@ def gate_icon(x, y):
             f'<path d="M{x - 5.2:.1f},{y - 2.6:.1f} h10.4" stroke="#4a3b2c" stroke-width=".6"/>')
 
 
-def signpost(x, y):
-    """Crossroads marker: a waystone with a signpost."""
-    return (f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4.2" fill="#f2b632" stroke="#5a3a1a" stroke-width=".8"/>'
-            f'<path d="M{x:.1f},{y + 2.5:.1f} v-10" stroke="#5a3a1a" stroke-width=".9"/>'
-            f'<path d="M{x - 4:.1f},{y - 6.5:.1f} h7 l1.5,1.3 l-1.5,1.3 h-7Z M{x + 4:.1f},{y - 3.5:.1f} h-7 l-1.5,1.2 l1.5,1.2 h7Z" '
-            f'fill="#f6e3b4" stroke="#5a3a1a" stroke-width=".5"/>')
+def signpost(x, y, h=16, boards=3):
+    """RPG crossroads sign: a wooden pole on a stone base with arrow boards
+    pointing different ways. (x, y) is where the roads meet."""
+    wood, dark, board = "#8a5a32", "#4a3b2c", "#e9cf9b"
+    bw, bh = h * .42, h * .13
+    o = [f'<ellipse cx="{x:.1f}" cy="{y:.1f}" rx="{h * .22:.1f}" ry="{h * .08:.1f}" fill="#b8ad9b" stroke="{dark}" stroke-width=".5"/>',
+         f'<rect x="{x - h * .045:.2f}" y="{y - h:.2f}" width="{h * .09:.2f}" height="{h:.2f}" fill="{wood}" stroke="{dark}" stroke-width=".45"/>',
+         f'<path d="M{x - h * .07:.2f},{y - h:.2f} l{h * .07:.2f},{-h * .08:.2f} l{h * .07:.2f},{h * .08:.2f}Z" fill="{wood}" stroke="{dark}" stroke-width=".4"/>']
+    for i in range(boards):
+        by = y - h * (.88 - i * .24)
+        sgn = 1 if i % 2 == 0 else -1
+        tilt = (-4, 5, -2)[i % 3]
+        x0 = x + sgn * h * .03
+        tip = x0 + sgn * bw
+        o.append(f'<path d="M{x0:.2f},{by:.2f} L{tip - sgn * bh * .6:.2f},{by:.2f} L{tip:.2f},{by + bh / 2:.2f} '
+                 f'L{tip - sgn * bh * .6:.2f},{by + bh:.2f} L{x0:.2f},{by + bh:.2f}Z" fill="{board}" stroke="{dark}" '
+                 f'stroke-width=".45" transform="rotate({tilt} {x:.2f} {by + bh / 2:.2f})"/>')
+        o.append(f'<path d="M{x0 + sgn * bw * .15:.2f},{by + bh / 2:.2f} h{sgn * bw * .5:.2f}" stroke="{dark}" '
+                 f'stroke-width=".3" opacity=".6" transform="rotate({tilt} {x:.2f} {by + bh / 2:.2f})"/>')
+    return "".join(o)
 
 
 def path_d_lines(geom):
@@ -822,7 +835,9 @@ def legend(W, H, levels=(0.05, 0.2, 0.5, 1, 2)):
                                      ("sea", "Sea lane: from a harbor to an outside ecosystem")]):
         cx, cy = x0 + 10 + (i % 2) * 150, ly - 6 + (i // 2) * 9
         o.append(stroke(f"M{cx},{cy} h22", kind, 2 if kind in ("highway", "sea") else 1) + text(cx + 26, cy + 1.5, lab, 4.4, anchor="start"))
-    o.append(signpost(x0 + 171, ly + 12) + text(x0 + 186, ly + 13.5, "Crossroads: where a region's roads meet", 4.4, anchor="start"))
+    o.append(signpost(x0 + 171, ly + 15, 11) + signpost(x0 + 180, ly + 15, 7, 2)
+             + text(x0 + 186, ly + 11, "Crossroads: where a region's roads meet;", 4.4, anchor="start")
+             + text(x0 + 186, ly + 16, "small signs mark other crossings", 4.4, anchor="start"))
     o.append(icon("harbor", x0 + 21, ly + 25, 13, "active") + text(x0 + 36, ly + 23, "Harbor: the way to an outside ecosystem", 4.4, anchor="start"))
     o.append(gate_icon(x0 + 171, ly + 21) + text(x0 + 186, ly + 23, "Gate: a highway crossing a border", 4.4, anchor="start"))
     ly += 30
