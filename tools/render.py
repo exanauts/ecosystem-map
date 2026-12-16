@@ -91,7 +91,10 @@ def load(cfg_path, inv_path):
         status = c.get("status") or ("ruins" if p["archived"] or age > rules.get("ruins_after_days", 1095)
                                      else "dormant" if age > rules.get("dormant_after_days", 365) else "active")
         s = p["stars"]
-        tier = c.get("tier") or (1 if s >= 150 else 2 if s >= 40 else 3 if s >= 5 else 4)
+        tier = 1 if s >= 150 else 2 if s >= 40 else 3 if s >= 5 else 4
+        if p.get("subdir") and p["repo"].split("/")[-1].removesuffix(".jl") != name:
+            tier = max(tier, 3)   # a monorepo's sub-package doesn't inherit the repo's stars
+        tier = c.get("tier") or tier
         pk[name] = dict(name=name, label=c.get("label", name), region=c["region"], sub=c.get("sub"), kind=c.get("kind", "town"),
                         tier=tier, status=status, note=c.get("note") or p["description"], at=c.get("at"),
                         repo=p["repo"], url=p.get("url", f"https://github.com/{p['repo']}") +
@@ -308,6 +311,34 @@ def furniture_shapes(cfg, W, H):
                ellipse(W / 2, 78, tw + 45, 82)])             # title
 
 
+def place_region_names(cfg, pk, pos, rat, regions):
+    """Slide each region's name (and blurb) to the free spot nearest its anchor,
+    inside its own territory and clear of towns and their notes."""
+    foot = []
+    for n, (x, y) in pos.items():
+        p = pk[n]; sz = TIER_SIZE[p["tier"]]; hw = max(label_w(p), note_w(p), sz) / 2 + 3
+        foot.append(Polygon([(x - hw, y - sz - 4), (x + hw, y - sz - 4), (x + hw, y + TIER_FONT[p["tier"]] + 16), (x - hw, y + TIER_FONT[p["tier"]] + 16)]))
+    towns = unary_union(foot)
+    names = Polygon()
+    out = {}
+    for r, (x0, y0) in sorted(rat.items()):
+        c = cfg["regions"][r]
+        hw = max(measure(c["label"].upper(), 13, "deco", 2.5), measure(c.get("blurb", ""), 7, "it")) / 2 + 3
+        inside = regions[r].buffer(-4)
+        box = lambda x, y: Polygon([(x - hw, y - 11), (x + hw, y - 11), (x + hw, y + 12), (x - hw, y + 12)])
+        best = None
+        for dx in np.arange(-200, 201, 8):
+            for dy in np.arange(-150, 151, 6):
+                b = box(x0 + dx, y0 + dy)
+                cost = (4 * b.intersection(towns).area + 6 * b.difference(inside).area + 20 * b.intersection(names).area
+                        + 0.01 * (dx * dx + dy * dy))
+                if best is None or cost < best[0]:
+                    best = (cost, x0 + dx, y0 + dy)
+        out[r] = (float(best[1]), float(best[2]))
+        names = names.union(box(*out[r]).buffer(25))   # names keep clear of each other
+    return out
+
+
 def land(cfg, pk, pos, rat, W, H, rng):
     blobs, pts, lab = [], [], []
     for n, (x, y) in pos.items():
@@ -331,6 +362,7 @@ def land(cfg, pk, pos, rat, W, H, rng):
     cont = roughen(cont, rng, amp=9, step=3)
     cont = cont.intersection(frame.buffer(-4))
     cont = max(getattr(cont, "geoms", [cont]), key=lambda g: g.area) if cont.geom_type == "MultiPolygon" else cont
+    cont = Polygon(cont.exterior)   # no inland lakes
     vor = voronoi_diagram(MultiPoint(pts), envelope=frame.buffer(200))
     cells = {r: [] for r in rat}
     for cell in vor.geoms:
@@ -557,6 +589,7 @@ def wrap(s, n):
 def render(cfg, pk, g, pos, rat, W, H, seed=7):
     rng = np.random.default_rng(seed)
     cont, regions = land(cfg, pk, pos, rat, W, H, rng)
+    rat = place_region_names(cfg, pk, pos, rat, regions)
     bg, ov = textures(W, H, rng, 1.0)
     kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{W}mm" height="{H}mm" viewBox="0 0 {W} {H}">',
@@ -639,7 +672,7 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
             foot.append(Polygon([(x - hw, y - sz - 4), (x + hw, y - sz - 4), (x + hw, y + TIER_FONT[p["tier"]] + 16), (x - hw, y + TIER_FONT[p["tier"]] + 16)]))
         for r_, (x, y) in rat.items():   # region names and their blurbs
             hw = measure(cfg["regions"][r_]["label"].upper(), 13, "deco", 2.5) / 2 + 6
-            foot.append(Polygon([(x - hw, y - 14), (x + hw, y - 14), (x + hw, y + 16), (x - hw, y + 16)]))
+            foot.append(Polygon([(x - hw, y - 22), (x + hw, y - 22), (x + hw, y + 16), (x - hw, y + 16)]))
         towns = unary_union(foot + [cont.boundary.buffer(14)])
         cands = [(x, y) for x in np.linspace(minx + tw / 2 - 20, maxx - tw / 2 + 20, 31) for y in np.linspace(miny - 4, maxy + 8, 40)]
         box = lambda c: Polygon([(c[0] - tw / 2, c[1] - 6.5), (c[0] + tw / 2, c[1] - 6.5), (c[0] + tw / 2, c[1] + 2), (c[0] - tw / 2, c[1] + 2)])

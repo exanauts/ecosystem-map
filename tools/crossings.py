@@ -181,6 +181,7 @@ def anneal(sk, X, rat, kat, boxes, bounds, rng, iters=6000, w_cross=40.0, w_over
         a = ox * oy
         np.fill_diagonal(a, 0)
         a[n:, n:] = 0
+        a[:n, n:] *= 5; a[n:, :n] *= 5   # covering a region name or the legend is worse
         return a.sum() / 2
 
     def length(X):
@@ -196,8 +197,8 @@ def anneal(sk, X, rat, kat, boxes, bounds, rng, iters=6000, w_cross=40.0, w_over
         da[np.arange(len(X)), own] = np.inf
         trespass = np.clip(d - da.min(1) + 25, 0, None)
         # subregion members stay together
-        sub = sum((np.clip(np.linalg.norm(X[m] - X[m].mean(0), axis=1) - 35, 0, None) ** 2).sum() for m in sk.subs)
-        return (w_cross * c + w_over * overlap(X) + w_coh * (np.clip(d - 100, 0, None) ** 2).sum() + 0.25 * sub
+        sub = sum((np.clip(np.linalg.norm(X[m] - X[m].mean(0), axis=1) - 30, 0, None) ** 2).sum() for m in sk.subs)
+        return (w_cross * c + w_over * overlap(X) + w_coh * (np.clip(d - 100, 0, None) ** 2).sum() + 0.5 * sub
                 + 0.2 * (trespass ** 2).sum() + w_len * length(X)), c
 
     cur, cur_c = cost(X)
