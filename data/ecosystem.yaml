@@ -4,7 +4,7 @@
 #
 # Per package:
 #   region  one of the regions below (required unless hidden)
-#   kind    icon: citadel | castle | town | village | forge | outpost | port | arena | bridge | tower
+#   kind    icon: temple (ExaPF only) | citadel | castle | town | village | forge | outpost | port | arena | bridge | tower
 #   tier    1 (capital) .. 4 (hamlet); default comes from GitHub stars
 #   hidden  true to leave it off the map (internal helpers, per-arch builds, ...)
 #   status  active | dormant | ruins | legacy; default from last push and `archived`.
@@ -130,7 +130,7 @@ packages:
 
   # ── Power Grid Coast ───────────────────────────────────────────────
   ExaModelsPower:        {region: power, kind: castle, tier: 2}
-  ExaPF:                 {region: power, kind: castle, tier: 2, status: legacy, note: "The old fortress: still garrisoned, no longer expanding"}
+  ExaPF:                 {region: power, kind: temple, tier: 1, status: legacy, label: "ExaPF", note: "Where the realm began: still tended, no longer growing"}
   ExaPowerIO:            {region: power, kind: port}
   PowerParsers:          {hidden: true}
   BlockPowerFlow:        {hidden: true}

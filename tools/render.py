@@ -117,6 +117,8 @@ def load(cfg_path, inv_path):
 # ───────────────────────────── layout ─────────────────────────────
 
 def display_label(p):
+    if p["kind"] == "temple":
+        return p["label"]
     return p["label"] + {"ruins": " (ruins)", "legacy": " (legacy)"}.get(p["status"], "")
 
 
@@ -425,12 +427,22 @@ def icon(kind, x, y, s, status):
               f'<path d="M{x - 5 * u:.2f},{y:.2f} Q{x:.2f},{y - 4 * u:.2f} {x + 5 * u:.2f},{y:.2f}" fill="none" stroke="{wall}" stroke-width="{u * .5:.2f}"/>',
               f'<path d="M{x - 3 * u:.2f},{y + .2 * u:.2f} q{1.5 * u:.2f},{-2 * u:.2f} {3 * u:.2f},0 M{x:.2f},{y + .2 * u:.2f} q{1.5 * u:.2f},{-2 * u:.2f} {3 * u:.2f},0" fill="none" {st}/>',
               f'<path d="M{x - 5.5 * u:.2f},{y + 1.2 * u:.2f} q{1.5 * u:.2f},{-.6 * u:.2f} {3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0 t{2 * u:.2f},0" fill="none" stroke="#5c7f86" stroke-width="{u * .3:.2f}"/>']
+    elif kind == "temple":  # one only: the project where it all began
+        gold = "#c9a227"
+        o += [rect(x - 5.6 * u, y - .7 * u, 11.2 * u, .7 * u), rect(x - 5 * u, y - 1.4 * u, 10 * u, .7 * u),
+              rect(x - 4.6 * u, y - 6.6 * u, 9.2 * u, .8 * u)]
+        o += [rect(x + cx * u - .45 * u, y - 5.8 * u, .9 * u, 4.4 * u) for cx in (-3.8, -1.9, 0, 1.9, 3.8)]
+        o += [f'<path d="M{x - 5.2 * u:.2f},{y - 6.6 * u:.2f} L{x:.2f},{y - 9.4 * u:.2f} L{x + 5.2 * u:.2f},{y - 6.6 * u:.2f}Z" fill="{wall}" {st}/>',
+              f'<path d="M{x - 3.6 * u:.2f},{y - 6.95 * u:.2f} L{x:.2f},{y - 8.8 * u:.2f} L{x + 3.6 * u:.2f},{y - 6.95 * u:.2f}Z" fill="{gold}" opacity=".85"/>',
+              f'<circle cx="{x:.2f}" cy="{y - 10.4 * u:.2f}" r="{.75 * u:.2f}" fill="#f2c14e" {st}/>',
+              f'<path d="M{x:.2f},{y - 11.6 * u:.2f} v{-1.4 * u:.2f} M{x - 1.6 * u:.2f},{y - 10.4 * u:.2f} h{-1.2 * u:.2f} M{x + 1.6 * u:.2f},{y - 10.4 * u:.2f} h{1.2 * u:.2f} '
+              f'M{x - 1.1 * u:.2f},{y - 11.5 * u:.2f} l{-.9 * u:.2f},{-.9 * u:.2f} M{x + 1.1 * u:.2f},{y - 11.5 * u:.2f} l{.9 * u:.2f},{-.9 * u:.2f}" stroke="#e0a526" stroke-width="{.35 * u:.2f}" stroke-linecap="round"/>']
     elif kind == "tower":
         o += [f'<path d="M{x - 1.6 * u:.2f},{y:.2f} L{x - 1.2 * u:.2f},{y - 6.5 * u:.2f} H{x + 1.2 * u:.2f} L{x + 1.6 * u:.2f},{y:.2f}Z" fill="{wall}" {st}/>',
               f'<path d="M{x - 1.9 * u:.2f},{y - 6.5 * u:.2f} L{x:.2f},{y - 10 * u:.2f} L{x + 1.9 * u:.2f},{y - 6.5 * u:.2f}Z" fill="#4c5f8c" {st}/>',
               f'<circle cx="{x:.2f}" cy="{y - 10.4 * u:.2f}" r="{.4 * u:.2f}" fill="#f2c14e"/>',
               f'<rect x="{x - .4 * u:.2f}" y="{y - 4.6 * u:.2f}" width="{.8 * u:.2f}" height="{1.2 * u:.2f}" fill="#f2c14e" {st}/>']
-    if status == "legacy":
+    if status == "legacy" and kind != "temple":
         o.insert(0, f'<ellipse cx="{x:.2f}" cy="{y - 3 * u:.2f}" rx="{6.8 * u:.2f}" ry="{5.4 * u:.2f}" fill="none" stroke="#c9a227" stroke-width="{u * .45:.2f}" stroke-dasharray="{u:.2f} {u * .6:.2f}"/>')
         o.append(f'<path d="M{x - 1.2 * u:.2f},{y - 9.2 * u:.2f} h{2.4 * u:.2f} v{1.4 * u:.2f} q0,{1.4 * u:.2f} {-1.2 * u:.2f},{2 * u:.2f} q{-1.2 * u:.2f},{-.6 * u:.2f} {-1.2 * u:.2f},{-2 * u:.2f}Z" fill="#c9a227" {st}/>')
     if status in ("ruins", "dormant"):
@@ -703,7 +715,7 @@ def legend(W, H, levels=(0.05, 0.2, 0.5, 1, 2)):
     o.append(signpost(x0 + 171, ly + 12) + text(x0 + 186, ly + 13.5, "Crossroads: where a region's roads meet", 4.4, anchor="start"))
     ly += 20
     o.append(icon("castle", x0 + 20, ly + 21, 11, "ruins") + text(x0 + 32, ly + 18, "Ruins: no longer developed", 4.6, anchor="start"))
-    o.append(icon("castle", x0 + 170, ly + 21, 11, "legacy") + text(x0 + 182, ly + 18, "Legacy: maintained, not expanding", 4.6, anchor="start"))
+    o.append(icon("temple", x0 + 170, ly + 21, 11, "active") + text(x0 + 182, ly + 18, "The Temple: where it all began", 4.6, anchor="start"))
     hy = ly + 36
     o.append(text(x0 + w / 2, hy, "Hearth fire: commits per day, last 6 months (or since founding)", 4.8, "it"))
     bounds = ["0"] + [f"{t:g}" for t in levels]
