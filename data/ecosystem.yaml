@@ -4,7 +4,7 @@
 #
 # Per package:
 #   region  one of the regions below (required unless hidden)
-#   kind    icon: temple (ExaPF only) | citadel | castle | town | village | forge | outpost | port | arena | bridge | tower
+#   kind    icon: wizard (ExaPF only) | citadel | castle | town | village | forge | mine | port | arena | bridge | tower
 #   sub     subregion key (optional)
 #   tier    1 (capital) .. 4 (hamlet); default comes from GitHub stars
 #   hidden  true to leave it off the map (internal helpers, per-arch builds, ...)
@@ -55,9 +55,10 @@ regions:
 
 # Subregions: an outlined area inside a region; packages join one with `sub: key`.
 subregions:
-  holds:     {region: linalg,   label: "The Four Holds of the GPU-Smiths"}
-  oldkeeps:  {region: solvers,  label: "Ruins of the Elder Kingdom (ExaSGD)"}
+  holds:     {region: linalg,   label: "The Four Delvings of the GPU-Smiths"}
+  oldkeeps:  {region: solvers,  label: "The Drowned Fens of the Elder Kingdom (ExaSGD)", terrain: marsh}
   exavale:   {region: modeling, label: "The Vale of ExaModels"}
+  tower:     {region: power,    label: "The Wizard's Reach"}
 
 # Old package names that downstream packages still depend on, drawn as roads
 # to their current successor.
@@ -72,7 +73,7 @@ kingdoms:
   jso:    {label: "JuliaSmoothOptimizers League", match: [NLPModels, SolverCore, Krylov, QuadraticModels, LinearOperators, NLPModelsJuMP, CUTEst, KrylovPreconditioners, QPSReader]}
   gpu:    {label: "Empire of JuliaGPU",        match: [CUDA, CUDACore, cuSPARSE, cuBLAS, cuSOLVER, KernelAbstractions, AMDGPU, oneAPI, Metal, GPUArrays, GPUCompiler, Adapt, Atomix]}
   classic: {label: "The Old Solver Guilds",    match: [Ipopt, HSL, HSL_jll, HiGHS, MUMPS_seq_jll, LDLFactorizations, Pardiso, Metis]}
-  enzyme: {label: "Enzyme Isles",              match: [Enzyme, ForwardDiff, SparseDiffTools]}
+  enzyme: {label: "Mount Doom of Enzyme", landmark: volcano, match: [Enzyme, ForwardDiff, SparseDiffTools]}
   mpi:    {label: "MPI Archipelago",           match: [MPI, Distributed]}
 
 packages:
@@ -122,10 +123,10 @@ packages:
   BlockDSS:              {hidden: true}
   SchurDecomposition:    {hidden: true}
   ColPack:               {hidden: true}
-  CuMadNLP:              {sub: holds, region: linalg, kind: outpost, label: "CuMadNLP (CUDA)", note: "MadNLP on NVIDIA GPUs"}
-  RocMadNLP:             {sub: holds, region: linalg, kind: outpost, label: "RocMadNLP (AMD)", note: "MadNLP on AMD GPUs"}
-  OneMadNLP:             {sub: holds, region: linalg, kind: outpost, label: "OneMadNLP (Intel)", note: "MadNLP on Intel GPUs"}
-  MtlMadNLP:             {sub: holds, region: linalg, kind: outpost, label: "MtlMadNLP (Apple)", note: "MadNLP on Apple silicon"}
+  CuMadNLP:              {sub: holds, region: linalg, kind: mine, label: "CuMadNLP (CUDA)", note: "MadNLP on NVIDIA GPUs"}
+  RocMadNLP:             {sub: holds, region: linalg, kind: mine, label: "RocMadNLP (AMD)", note: "MadNLP on AMD GPUs"}
+  OneMadNLP:             {sub: holds, region: linalg, kind: mine, label: "OneMadNLP (Intel)", note: "MadNLP on Intel GPUs"}
+  MtlMadNLP:             {sub: holds, region: linalg, kind: mine, label: "MtlMadNLP (Apple)", note: "MadNLP on Apple silicon"}
   MadCoreCUDA:           {hidden: true}
   MadCoreAMDGPU:         {hidden: true}
   MadCoreOneAPI:         {hidden: true}
@@ -138,7 +139,7 @@ packages:
 
   # ── Power Grid Coast ───────────────────────────────────────────────
   ExaModelsPower:        {region: power, kind: castle, tier: 2}
-  ExaPF:                 {region: power, kind: temple, tier: 1, status: legacy, label: "ExaPF", note: "Where the realm began: still tended, no longer growing"}
+  ExaPF:                 {region: power, sub: tower, kind: wizard, tier: 1, status: legacy, label: "ExaPF", note: "Where the realm began: still tended, no longer growing"}
   ExaPowerIO:            {region: power, kind: port}
   PowerParsers:          {hidden: true}
   BlockPowerFlow:        {hidden: true}
