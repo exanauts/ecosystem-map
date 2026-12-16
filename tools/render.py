@@ -384,7 +384,9 @@ def land(cfg, pk, pos, rat, W, H, rng):
                 cells[lab[i]].append(cell)
                 break
     regions = {r: unary_union(c).intersection(cont) for r, c in cells.items()}
-    ash = {k: roughen(Point(p).buffer(34), rng, amp=7, step=3).buffer(4).intersection(cont) for k, p in wastes.items()}
+    foot = [Point(x, y).buffer(TIER_SIZE[pk[n]["tier"]] + 6).union(Polygon([(x - label_w(pk[n]) / 2 - 4, y), (x + label_w(pk[n]) / 2 + 4, y),
+         (x + label_w(pk[n]) / 2 + 4, y + 16), (x - label_w(pk[n]) / 2 - 4, y + 16)])) for n, (x, y) in pos.items()]
+    ash = {k: convex_cell(Point(p).buffer(36), foot, cont) for k, p in wastes.items()}
     if ash:
         regions = {r: g.difference(unary_union(list(ash.values()))) for r, g in regions.items()}
     return cont, regions, wastes, ash
@@ -673,35 +675,16 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
             hw = max(label_w(p), sz) / 2 + 4
             box_ = Polygon([(x - hw, y - sz - 4), (x + hw, y - sz - 4), (x + hw, y + TIER_FONT[p["tier"]] + 8), (x - hw, y + TIER_FONT[p["tier"]] + 8)])
             (blobs if p["sub"] == sname else others).append(box_)
-        # carve the subregion out of its region the way regions are carved out
-        # of the land: Voronoi cells of the region's towns (sampled over their
-        # footprints) and of its name; members' cells form the subregion, so it
-        # runs out to the coast and meets the region border wherever it should
+        # a subregion is a convex piece of its region: the region cut by one
+        # straight border per neighbouring town, halfway between that town and
+        # the members' hull. It runs out to the region's coast and borders
+        # wherever no other town is in the way, so it is never an enclave.
         reg = regions[sc["region"]]
-        sites, own = [], []
-        for n in pos:
-            if pk[n]["region"] != sc["region"]:
-                continue
-            x, y = pos[n]; p = pk[n]; sz = TIER_SIZE[p["tier"]]; hw = max(label_w(p), sz) / 2
-            for dx, dy in [(0, 0), (-hw, 4), (hw, 4), (0, -sz), (-hw / 2, 8), (hw / 2, 8)]:
-                sites.append((x + dx, y + dy)); own.append(p["sub"] == sname)
         rx, ry = rat[sc["region"]]
         rw = measure(cfg["regions"][sc["region"]]["label"].upper(), 13, "deco", 2.5) / 2
-        for dx in np.linspace(-rw, rw, 7):
-            for dy in (-8, 0, 6):
-                sites.append((rx + dx, ry + dy)); own.append(False)
-        vor = voronoi_diagram(MultiPoint(sites), envelope=reg.envelope.buffer(50))
-        cells = []
-        for cell in vor.geoms:
-            for i, q in enumerate(sites):
-                if own[i] and cell.contains(Point(q)):
-                    cells.append(cell); break
-        area = unary_union(cells).buffer(10, join_style=1).buffer(-10, join_style=1).intersection(reg)
-        if area.geom_type == "MultiPolygon":
-            area = unary_union([g for g in area.geoms if g.intersects(unary_union(blobs))])
-        if area.geom_type == "MultiPolygon":   # still in pieces: bridge them, a subregion is one piece of land
-            area = area.convex_hull.intersection(reg)
-            area = max(getattr(area, "geoms", [area]), key=lambda g: g.area)
+        name_box = Polygon([(rx - rw, ry - 14), (rx + rw, ry - 14), (rx + rw, ry + 11), (rx - rw, ry + 11)])
+        area = convex_cell(unary_union(blobs), [b_ for b_, n in zip(others, [n for n in pos if pk[n]["sub"] != sname])
+                                                 if pk[n]["region"] == sc["region"]] + [name_box], reg)
         if area.is_empty:
             continue
         inner = area.boundary.difference(reg.boundary.buffer(1.2))
@@ -1017,6 +1000,34 @@ def volcano(x, y):
             + "".join(f'<circle cx="{x + dx:.1f}" cy="{y - 28 - dy:.1f}" r="{r:.1f}" fill="#6f6660" opacity="{op}"/>'
                       for dx, dy, r, op in ((0, 0, 3, .75), (2, 4, 3.6, .65), (5, 8, 4.2, .55), (9, 11, 4.6, .45), (14, 13, 4.8, .35), (19, 14, 4.6, .25)))
             + f'<ellipse cx="{x:.1f}" cy="{y - 26:.1f}" rx="7" ry="3" fill="#e2622a" opacity=".35"/>')
+
+
+def convex_cell(core, obstacles, clip):
+    """The convex cell around core cut off from each obstacle by the line halfway
+    between them, perpendicular to their shortest gap, clipped to clip."""
+    from shapely.ops import nearest_points
+    hull = core.convex_hull
+    minx, miny, maxx, maxy = clip.bounds
+    cell = Polygon([(minx - 10, miny - 10), (maxx + 10, miny - 10), (maxx + 10, maxy + 10), (minx - 10, maxy + 10)])
+    for ob in obstacles:
+        if ob.intersects(hull):
+            ob = ob.difference(hull.buffer(.5))
+            if ob.is_empty:
+                continue
+        a, b = nearest_points(hull, ob)
+        n = np.array([b.x - a.x, b.y - a.y]); L = np.linalg.norm(n)
+        if L < 1e-6:
+            continue
+        n /= L
+        m = np.array([(a.x + b.x) / 2, (a.y + b.y) / 2])
+        t = np.array([-n[1], n[0]]) * 3000
+        half = Polygon([m + t, m + t - n * 3000, m - t - n * 3000, m - t])
+        cell = cell.intersection(half)
+    area = cell.intersection(clip)
+    if area.geom_type != "Polygon":
+        parts = [g for g in getattr(area, "geoms", []) if g.geom_type == "Polygon"]
+        area = max(parts, key=lambda g: g.intersection(hull).area + g.area * 1e-6) if parts else Polygon()
+    return area
 
 
 def gate_icon(x, y):

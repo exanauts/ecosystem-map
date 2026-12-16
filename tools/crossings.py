@@ -205,6 +205,18 @@ def anneal(sk, X, rat, kat, boxes, bounds, rng, iters=6000, w_cross=40.0, w_over
             c0 = X[m].mean(0)
             reach = np.linalg.norm(X[m] - c0, axis=1).max() + 18
             sub += 4 * (np.clip(reach - np.linalg.norm(X[others] - c0, axis=1), 0, None) ** 2).sum()
+            # and the subregion lies on the outer side of its region, so it can
+            # reach the coast or a border instead of being walled in: no other
+            # town of the region lies beyond it, seen from the region's anchor
+            if len(others):
+                a0 = cen[m[0]]
+                u = c0 - a0; L = np.linalg.norm(u)
+                if L > 1e-6:
+                    u /= L
+                    depth = (X[m] - a0) @ u
+                    lat = np.abs((X[others] - a0) @ np.array([-u[1], u[0]]) - (c0 - a0) @ np.array([-u[1], u[0]]))
+                    beyond = (X[others] - a0) @ u - depth.min() + 10
+                    sub += 2 * (np.clip(beyond, 0, None) ** 2 * (lat < reach + 20)).sum()
         return (w_cross * c + w_over * overlap(X) + w_coh * (np.clip(d - 100, 0, None) ** 2).sum() + 0.5 * sub
                 + 0.2 * (trespass ** 2).sum() + w_len * length(X)), c
 
