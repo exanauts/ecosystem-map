@@ -638,10 +638,14 @@ def crossroads(pk, g, pos, regions, keep):
     return hubs
 
 
-def curve(p, q, rng, bend=.15):
+def curve(p, q, rng, bend=.15, lines=None):
     (x1, y1), (x2, y2) = p, q
     b = rng.uniform(-bend, bend)
     cx, cy = (x1 + x2) / 2 - (y2 - y1) * b, (y1 + y2) / 2 + (x2 - x1) * b
+    if lines is not None:
+        t = np.linspace(0, 1, 40)[:, None]
+        pts = (1 - t) ** 2 * np.array(p) + 2 * (1 - t) * t * np.array([cx, cy]) + t ** 2 * np.array(q)
+        lines.append(LineString(pts))
     return f"M{x1:.1f},{y1:.1f} Q{cx:.1f},{cy:.1f} {x2:.1f},{y2:.1f}"
 
 
@@ -714,17 +718,36 @@ def draw_roads(pk, g, pos, hubs, kat, rng, kh=None, regions=None):
             local.append((a, b, (a, b) in weak))
         else:
             rb = pk[b]["region"]
-            add("feeder", a, "H:" + ra); add("highway", "H:" + ra, "H:" + rb); add("feeder", b, "H:" + rb)
+            add("feeder", a, "H:" + ra); add("feeder", b, "H:" + rb)
+            route = nx.shortest_path(net, ra, rb, weight="w") if nx.has_path(net, ra, rb) else [ra, rb]
+            for u, v in zip(route, route[1:]):
+                add("highway", "H:" + u, "H:" + v)
     def where(n):
         if n.startswith("B:"):
             return kh[n[2:]]
         return hubs[n[2:]] if n.startswith("H:") else kat[n[2:]] if n.startswith("K:") else pos[n]
     layers = {"sea": [], "highway": [], "feeder": [], "local": [], "path": []}
+    lines = {"highway": [], "feeder": [], "local": [], "path": [], "sea": []}
     for (kind, a, b), n in sorted(seg.items()):
-        layers[kind].append(stroke(curve(where(a), where(b), rng, .12 if kind != "feeder" else .05), kind, n))
+        layers[kind].append(stroke(curve(where(a), where(b), rng, .12 if kind != "feeder" else .05, lines[kind]), kind, n))
     for a, b, w in local:
-        layers["path" if w else "local"].append(stroke(curve(pos[a], pos[b], rng), "path" if w else "local"))
-    return "".join("".join(layers[k]) for k in ("sea", "local", "path", "feeder", "highway"))
+        k = "path" if w else "local"
+        layers[k].append(stroke(curve(pos[a], pos[b], rng, .15, lines[k]), k))
+    # where two land roads still cross, put a small junction so it reads as a crossroads
+    nodes = [Point(p) for p in list(pos.values()) + list(hubs.values()) + list((kh or {}).values())]
+    land_lines = lines["highway"] + lines["feeder"] + lines["local"]
+    junctions = []
+    for i, l1 in enumerate(land_lines):
+        for l2 in land_lines[i + 1:]:
+            x = l1.intersection(l2)
+            for pt in getattr(x, "geoms", [x]):
+                if pt.geom_type != "Point" or any(pt.distance(nd) < 9 for nd in nodes):
+                    continue
+                if all(pt.distance(j) > 6 for j in junctions):
+                    junctions.append(pt)
+    marks = "".join(f'<circle cx="{j.x:.1f}" cy="{j.y:.1f}" r="2" fill="#efe4c9" stroke="#4a3b2c" stroke-width=".6"/>'
+                    f'<circle cx="{j.x:.1f}" cy="{j.y:.1f}" r=".7" fill="#4a3b2c"/>' for j in junctions)
+    return "".join("".join(layers[k]) for k in ("sea", "local", "path", "feeder", "highway")) + marks
 
 
 def signpost(x, y):
