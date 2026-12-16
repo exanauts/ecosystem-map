@@ -704,6 +704,24 @@ def draw_roads(pk, g, pos, hubs, kat, rng, kh=None, regions=None):
             if regions[u].buffer(2).intersects(regions[v]):
                 net.add_edge(u, v, w=math.dist(hubs[u], hubs[v]))
     harbor_region = {k: min(rs, key=lambda r: regions[r].distance(Point(p))) for k, p in (kh or {}).items()}
+    gates = {}
+    def gate(u, v):
+        """Where the highway between neighbouring regions u and v crosses their border."""
+        key = tuple(sorted((u, v)))
+        if key not in gates:
+            border = regions[u].boundary.intersection(regions[v].buffer(1.5))
+            mid = Point((hubs[u][0] + hubs[v][0]) / 2, (hubs[u][1] + hubs[v][1]) / 2)
+            p = border.interpolate(border.project(mid)) if not border.is_empty else mid
+            gates[key] = (p.x, p.y)
+        return "G:" + "|".join(key)
+    def travel(route, end=None):
+        """Highway stops: own crossroads, then only border gates; through-traffic
+        never visits the crossroads of regions it merely crosses."""
+        stops = ["H:" + route[0]] + [gate(u, v) for u, v in zip(route, route[1:])]
+        stops.append(end or "H:" + route[-1])
+        for u, v in zip(stops, stops[1:]):
+            if u != v:
+                add("highway", u, v)
     for a, b in g.edges():
         ra = pk[a]["region"]
         if b.startswith("K:"):
@@ -711,20 +729,21 @@ def draw_roads(pk, g, pos, hubs, kat, rng, kh=None, regions=None):
             add("feeder", a, "H:" + ra)
             # overland to the harbor through neighbouring regions' crossroads
             route = nx.shortest_path(net, ra, harbor_region[k], weight="w")
-            for u, v in zip(route, route[1:]):
-                add("highway", "H:" + u, "H:" + v)
-            add("highway", "H:" + route[-1], "B:" + k); add("sea", "B:" + k, b)
+            travel(route, "B:" + k); add("sea", "B:" + k, b)
         elif pk[b]["region"] == ra:
             local.append((a, b, (a, b) in weak))
         else:
             rb = pk[b]["region"]
             add("feeder", a, "H:" + ra); add("feeder", b, "H:" + rb)
-            route = nx.shortest_path(net, ra, rb, weight="w") if nx.has_path(net, ra, rb) else [ra, rb]
-            for u, v in zip(route, route[1:]):
-                add("highway", "H:" + u, "H:" + v)
+            if nx.has_path(net, ra, rb):
+                travel(nx.shortest_path(net, ra, rb, weight="w"))
+            else:
+                add("highway", "H:" + ra, "H:" + rb)
     def where(n):
         if n.startswith("B:"):
             return kh[n[2:]]
+        if n.startswith("G:"):
+            return gates[tuple(n[2:].split("|"))]
         return hubs[n[2:]] if n.startswith("H:") else kat[n[2:]] if n.startswith("K:") else pos[n]
     layers = {"sea": [], "highway": [], "feeder": [], "local": [], "path": []}
     lines = {"highway": [], "feeder": [], "local": [], "path": [], "sea": []}
@@ -734,7 +753,7 @@ def draw_roads(pk, g, pos, hubs, kat, rng, kh=None, regions=None):
         k = "path" if w else "local"
         layers[k].append(stroke(curve(pos[a], pos[b], rng, .15, lines[k]), k))
     # where two land roads still cross, put a small junction so it reads as a crossroads
-    nodes = [Point(p) for p in list(pos.values()) + list(hubs.values()) + list((kh or {}).values())]
+    nodes = [Point(p) for p in list(pos.values()) + list(hubs.values()) + list((kh or {}).values()) + list(gates.values())]
     land_lines = lines["highway"] + lines["feeder"] + lines["local"]
     junctions = []
     for i, l1 in enumerate(land_lines):
@@ -747,7 +766,16 @@ def draw_roads(pk, g, pos, hubs, kat, rng, kh=None, regions=None):
                     junctions.append(pt)
     marks = "".join(f'<circle cx="{j.x:.1f}" cy="{j.y:.1f}" r="2" fill="#efe4c9" stroke="#4a3b2c" stroke-width=".6"/>'
                     f'<circle cx="{j.x:.1f}" cy="{j.y:.1f}" r=".7" fill="#4a3b2c"/>' for j in junctions)
+    used = {n for (_, a, b) in seg for n in (a, b) if n.startswith("G:")}
+    marks += "".join(gate_icon(*gates[tuple(n[2:].split("|"))]) for n in sorted(used))
     return "".join("".join(layers[k]) for k in ("sea", "local", "path", "feeder", "highway")) + marks
+
+
+def gate_icon(x, y):
+    """Border gate: a stone arch where a highway crosses into the next region."""
+    return (f'<path d="M{x - 4.5:.1f},{y + 2.5:.1f} v-5 a4.5,4.5 0 0 1 9,0 v5 h-2.4 v-4.6 a2.1,2.1 0 0 0 -4.2,0 v4.6Z" '
+            f'fill="#d9cfbd" stroke="#4a3b2c" stroke-width=".6" stroke-linejoin="round"/>'
+            f'<path d="M{x - 5.2:.1f},{y - 2.6:.1f} h10.4" stroke="#4a3b2c" stroke-width=".6"/>')
 
 
 def signpost(x, y):
@@ -796,6 +824,7 @@ def legend(W, H, levels=(0.05, 0.2, 0.5, 1, 2)):
         o.append(stroke(f"M{cx},{cy} h22", kind, 2 if kind in ("highway", "sea") else 1) + text(cx + 26, cy + 1.5, lab, 4.4, anchor="start"))
     o.append(signpost(x0 + 171, ly + 12) + text(x0 + 186, ly + 13.5, "Crossroads: where a region's roads meet", 4.4, anchor="start"))
     o.append(icon("harbor", x0 + 21, ly + 25, 13, "active") + text(x0 + 36, ly + 23, "Harbor: the way to an outside ecosystem", 4.4, anchor="start"))
+    o.append(gate_icon(x0 + 171, ly + 21) + text(x0 + 186, ly + 23, "Gate: a highway crossing a border", 4.4, anchor="start"))
     ly += 30
     o.append(icon("castle", x0 + 20, ly + 21, 11, "ruins") + text(x0 + 32, ly + 18, "Ruins: no longer developed", 4.6, anchor="start"))
     o.append(icon("temple", x0 + 170, ly + 21, 11, "active") + text(x0 + 182, ly + 18, "The Temple: where it all began", 4.6, anchor="start"))
