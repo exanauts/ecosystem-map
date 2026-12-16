@@ -42,7 +42,7 @@ BOUNDS_Y = lambda H: (200, H - 135)   # so the land never needs clipping
 TIER_SIZE = {1: 42, 2: 30, 3: 21, 4: 16}
 TIER_FONT = {1: 17, 2: 12.5, 3: 9, 4: 7.5}
 KIND_NAMES = {"citadel": "Capital: a core package", "castle": "Solver", "town": "Package",
-              "village": "Small package", "forge": "Linear solver / kernels", "outpost": "Hardware backend",
+              "village": "Small package", "forge": "Linear solver / kernels", "mine": "Hardware backend: a mine",
               "port": "File format or language gateway", "arena": "Benchmark set", "bridge": "Interface to another ecosystem",
               "tower": "Tool or research add-on"}
 
@@ -130,7 +130,7 @@ def load(cfg_path, inv_path):
 # ───────────────────────────── layout ─────────────────────────────
 
 def display_label(p):
-    if p["kind"] == "oracle":
+    if p["kind"] == "wizard":
         return p["label"]
     return p["label"] + {"ruins": " (ruins)", "legacy": " (legacy)"}.get(p["status"], "")
 
@@ -359,6 +359,19 @@ def land(cfg, pk, pos, rat, W, H, rng):
     cont = cont.intersection(frame.buffer(-70).buffer(40))   # rounded safety margin, rarely touched
     cont = max(getattr(cont, "geoms", [cont]), key=lambda g: g.area) if cont.geom_type == "MultiPolygon" else cont
     cont = cont.buffer(12).buffer(-12)
+    # a landmark kingdom (a volcano) is not reached by sea: it gets its own
+    # headland on the coast nearest its slot, and no region claims it
+    wastes = {}
+    for k, c in cfg["kingdoms"].items():
+        if not c.get("landmark"):
+            continue
+        kx, ky = c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))
+        d = np.array([W / 2 - kx, H / 2 - ky]); d /= np.linalg.norm(d)
+        p = np.array([kx, ky], float)
+        while Point(*p).distance(cont) > 28:
+            p += 2 * d
+        wastes[k] = (float(p[0]), float(p[1]))
+        cont = unary_union([cont, Point(*p).buffer(44)]).buffer(18).buffer(-18)
     cont = roughen(cont, rng, amp=9, step=3)
     cont = cont.intersection(frame.buffer(-4))
     cont = max(getattr(cont, "geoms", [cont]), key=lambda g: g.area) if cont.geom_type == "MultiPolygon" else cont
@@ -371,7 +384,10 @@ def land(cfg, pk, pos, rat, W, H, rng):
                 cells[lab[i]].append(cell)
                 break
     regions = {r: unary_union(c).intersection(cont) for r, c in cells.items()}
-    return cont, regions
+    ash = {k: roughen(Point(p).buffer(34), rng, amp=7, step=3).buffer(4).intersection(cont) for k, p in wastes.items()}
+    if ash:
+        regions = {r: g.difference(unary_union(list(ash.values()))) for r, g in regions.items()}
+    return cont, regions, wastes, ash
 
 
 # ───────────────────────────── textures ─────────────────────────────
@@ -441,6 +457,14 @@ def glyph(kind, x, y, s, rng):
     if kind == "grass":
         return "".join(f'<path d="M{x + dx:.1f},{y:.1f} q{dx * .3:.1f},{-s * .3:.1f} {dx * .6 + .3:.1f},{-s * .6:.1f}" fill="none" stroke="#6c7f45" stroke-width=".45"/>'
                        for dx in (-s * .35, 0, s * .35))
+    if kind == "pool":
+        return (f'<ellipse cx="{x:.1f}" cy="{y:.1f}" rx="{s * 1.3:.1f}" ry="{s * .45:.1f}" fill="#9cb9b6" stroke="#5c7f86" stroke-width=".4" opacity=".85"/>'
+                f'<path d="M{x - s * .6:.1f},{y - s * .05:.1f} h{s * .5:.1f} M{x + s * .1:.1f},{y + s * .15:.1f} h{s * .6:.1f}" stroke="#eef3ee" stroke-width=".35"/>')
+    if kind == "reeds":
+        return (f'<path d="M{x - s * .9:.1f},{y:.1f} h{s * 1.8:.1f}" stroke="#5c7f86" stroke-width=".4" opacity=".7"/>'
+                + "".join(f'<path d="M{x + dx:.1f},{y:.1f} q{dx * .15:.1f},{-s * .5:.1f} {dx * .35:.1f},{-s * h:.1f}" fill="none" stroke="#5f6b3c" stroke-width=".45"/>'
+                          for dx, h in ((-s * .5, .7), (-s * .2, 1.0), (s * .1, .85), (s * .4, .65)))
+                + f'<ellipse cx="{x - s * .2 + s * .0:.1f}" cy="{y - s * .95:.1f}" rx=".45" ry="{s * .14:.1f}" fill="#6b4f33"/>')
     if kind == "wave":
         return f'<path d="M{x - s:.1f},{y:.1f} q{s * .25:.1f},{-s * .35:.1f} {s * .5:.1f},0 t{s * .5:.1f},0 t{s * .5:.1f},0" fill="none" stroke="#5c7f86" stroke-width=".5" opacity=".6"/>'
     return ""
@@ -499,9 +523,17 @@ def icon(kind, x, y, s, status):
               rect(x + 1.5 * u, y - 8 * u, 1.6 * u, 4 * u, "#8d6e55"),
               f'<path d="M{x + 2.3 * u:.2f},{y - 8.3 * u:.2f} q{-u:.2f},{-u:.2f} 0,{-2 * u:.2f} q{u:.2f},{-u:.2f} {-.4 * u:.2f},{-2 * u:.2f}" fill="none" stroke="#7a6a5a" stroke-width="{u * .5:.2f}" opacity=".6"/>',
               f'<rect x="{x - 2.5 * u:.2f}" y="{y - 2.6 * u:.2f}" width="{2.4 * u:.2f}" height="{2.6 * u:.2f}" fill="#e0712c" {st}/>']
-    elif kind == "outpost":
-        o += [rect(x - 1.2 * u, y - 6 * u, 2.4 * u, 6 * u), roof_tri(x - 1.8 * u, y - 6 * u, 3.6 * u, 2.4 * u),
-              f'<path d="M{x - 3 * u:.2f},{y:.2f} L{x - 1.2 * u:.2f},{y - 3 * u:.2f} M{x + 3 * u:.2f},{y:.2f} L{x + 1.2 * u:.2f},{y - 3 * u:.2f}" {st} fill="none"/>']
+    elif kind == "mine":  # a hardware backend: a mine driven into the hillside
+        o += [f'<path d="M{x - 5.5 * u:.2f},{y:.2f} Q{x - 4.6 * u:.2f},{y - 4.6 * u:.2f} {x - 1.2 * u:.2f},{y - 6.4 * u:.2f} '
+              f'Q{x + 1.6 * u:.2f},{y - 7.4 * u:.2f} {x + 3.6 * u:.2f},{y - 5 * u:.2f} Q{x + 5.4 * u:.2f},{y - 2.6 * u:.2f} {x + 5.8 * u:.2f},{y:.2f}Z" fill="#b3a58c" {st}/>',
+              f'<path d="M{x - 3.6 * u:.2f},{y - 3.4 * u:.2f} l{.9 * u:.2f},{-.4 * u:.2f} M{x + 2.6 * u:.2f},{y - 4.6 * u:.2f} l{1 * u:.2f},{.5 * u:.2f} '
+              f'M{x - .8 * u:.2f},{y - 5.6 * u:.2f} l{1.1 * u:.2f},{-.2 * u:.2f}" stroke="#8f8068" stroke-width="{.3 * u:.2f}"/>',
+              f'<path d="M{x - 1.6 * u:.2f},{y:.2f} v{-2.4 * u:.2f} a{1.6 * u:.2f},{1.6 * u:.2f} 0 0 1 {3.2 * u:.2f},0 v{2.4 * u:.2f}Z" fill="#2e231a" {st}/>',
+              f'<path d="M{x - 1.9 * u:.2f},{y:.2f} v{-3.2 * u:.2f} h{3.8 * u:.2f} v{3.2 * u:.2f}" fill="none" stroke="#8a5a32" stroke-width="{.55 * u:.2f}"/>',
+              f'<path d="M{x - 2.4 * u:.2f},{y - 3.3 * u:.2f} h{4.8 * u:.2f}" stroke="#8a5a32" stroke-width="{.7 * u:.2f}"/>',
+              f'<path d="M{x + 1.8 * u:.2f},{y + .2 * u:.2f} L{x + 5.4 * u:.2f},{y + .2 * u:.2f}" stroke="{INK}" stroke-width="{.25 * u:.2f}"/>',
+              f'<path d="M{x + 2.6 * u:.2f},{y - .3 * u:.2f} h{2.2 * u:.2f} l{-.3 * u:.2f},{-1.1 * u:.2f} h{-1.6 * u:.2f}Z" fill="#8d5a3a" {st}/>',
+              f'<path d="M{x + 2.8 * u:.2f},{y - 1.3 * u:.2f} q{.8 * u:.2f},{-.7 * u:.2f} {1.6 * u:.2f},0" fill="#6b6b70"/>']
     elif kind == "port":
         o += [house(x - 4 * u, 3.2 * u, 3.4 * u), rect(x - .5 * u, y - 7 * u, 1.6 * u, 7 * u),
               f'<circle cx="{x + .3 * u:.2f}" cy="{y - 7.6 * u:.2f}" r="{u * .8:.2f}" fill="#f2c14e" {st}/>',
@@ -512,28 +544,23 @@ def icon(kind, x, y, s, status):
               f'<path d="M{x - 5 * u:.2f},{y:.2f} Q{x:.2f},{y - 4 * u:.2f} {x + 5 * u:.2f},{y:.2f}" fill="none" stroke="{wall}" stroke-width="{u * .5:.2f}"/>',
               f'<path d="M{x - 3 * u:.2f},{y + .2 * u:.2f} q{1.5 * u:.2f},{-2 * u:.2f} {3 * u:.2f},0 M{x:.2f},{y + .2 * u:.2f} q{1.5 * u:.2f},{-2 * u:.2f} {3 * u:.2f},0" fill="none" {st}/>',
               f'<path d="M{x - 5.5 * u:.2f},{y + 1.2 * u:.2f} q{1.5 * u:.2f},{-.6 * u:.2f} {3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0 t{2 * u:.2f},0" fill="none" stroke="#5c7f86" stroke-width="{u * .3:.2f}"/>']
-    elif kind == "oracle":  # one only: the project where it all began, a domed sanctuary on a sea cliff
-        rock, rock2, gold = "#b3a58c", "#8f8068", "#c9a227"
-        o += [f'<path d="M{x - 7 * u:.2f},{y:.2f} L{x - 6.2 * u:.2f},{y - 2.2 * u:.2f} L{x - 4.8 * u:.2f},{y - 2.6 * u:.2f} '
-              f'L{x - 4.2 * u:.2f},{y - 3.6 * u:.2f} L{x + 4.6 * u:.2f},{y - 3.6 * u:.2f} L{x + 7.6 * u:.2f},{y - 3.2 * u:.2f} '
-              f'L{x + 8.2 * u:.2f},{y - 1.4 * u:.2f} L{x + 7.4 * u:.2f},{y:.2f}Z" fill="{rock}" {st}/>',
-              f'<path d="M{x - 5.4 * u:.2f},{y - 1.2 * u:.2f} l{1.6 * u:.2f},{-.5 * u:.2f} M{x + 1 * u:.2f},{y - 2.2 * u:.2f} l{2.4 * u:.2f},{.6 * u:.2f} '
-              f'M{x + 5.6 * u:.2f},{y - .9 * u:.2f} l{1.2 * u:.2f},{-1.3 * u:.2f} M{x - 2 * u:.2f},{y - .6 * u:.2f} l{1.4 * u:.2f},{-.9 * u:.2f}" '
-              f'stroke="{rock2}" stroke-width="{.3 * u:.2f}" fill="none"/>',
-              rect(x - 4.4 * u, y - 4.3 * u, 8.8 * u, .7 * u), rect(x - 3.9 * u, y - 4.9 * u, 7.8 * u, .6 * u)]
-        o += [rect(x + cx * u - .35 * u, y - 8.7 * u, .7 * u, 3.8 * u) for cx in (-3.1, -1.55, 0, 1.55, 3.1)]
-        o += [rect(x - 3.9 * u, y - 9.5 * u, 7.8 * u, .8 * u),
-              f'<path d="M{x - 3.6 * u:.2f},{y - 9.5 * u:.2f} A{3.6 * u:.2f},{3.1 * u:.2f} 0 0 1 {x + 3.6 * u:.2f},{y - 9.5 * u:.2f}Z" fill="{gold}" {st}/>',
-              f'<path d="M{x - 1.6 * u:.2f},{y - 11.6 * u:.2f} q{.6 * u:.2f},{-.9 * u:.2f} {1.6 * u:.2f},{-1 * u:.2f}" stroke="#f6e3a1" stroke-width="{.35 * u:.2f}" fill="none" stroke-linecap="round"/>',
-              f'<path d="M{x:.2f},{y - 12.6 * u:.2f} v{-1.2 * u:.2f}" {st}/>',
-              f'<circle cx="{x:.2f}" cy="{y - 14.1 * u:.2f}" r="{.4 * u:.2f}" fill="{gold}" {st}/>']
-        # the brazier on the cliff's edge, still lit
-        bx, by = x + 6.3 * u, y - 3.4 * u
-        o += [f'<path d="M{bx - 1 * u:.2f},{by:.2f} L{bx:.2f},{by - 2 * u:.2f} L{bx + 1 * u:.2f},{by:.2f} M{bx:.2f},{by:.2f} v{-2 * u:.2f}" {st} fill="none"/>',
-              f'<path d="M{bx - 1.3 * u:.2f},{by - 2.2 * u:.2f} h{2.6 * u:.2f} q{-.3 * u:.2f},{1 * u:.2f} {-1.3 * u:.2f},{1 * u:.2f} q{-1 * u:.2f},0 {-1.3 * u:.2f},{-1 * u:.2f}Z" fill="#8d5a3a" {st}/>',
-              f'<path d="M{bx - .9 * u:.2f},{by - 2.3 * u:.2f} q{-.2 * u:.2f},{-1.4 * u:.2f} {.5 * u:.2f},{-2.4 * u:.2f} q{.1 * u:.2f},{1 * u:.2f} {.5 * u:.2f},{1.1 * u:.2f} '
-              f'q{.2 * u:.2f},{-.8 * u:.2f} {.6 * u:.2f},{-1.2 * u:.2f} q{.4 * u:.2f},{1.4 * u:.2f} {-.1 * u:.2f},{2.5 * u:.2f}Z" fill="#ef9433" stroke="#c0392b" stroke-width="{.2 * u:.2f}"/>',
-              f'<path d="M{bx - .3 * u:.2f},{by - 2.3 * u:.2f} q{-.1 * u:.2f},{-.8 * u:.2f} {.3 * u:.2f},{-1.3 * u:.2f} q{.4 * u:.2f},{.7 * u:.2f} {.2 * u:.2f},{1.3 * u:.2f}Z" fill="#f6dd6a"/>']
+    elif kind == "wizard":  # one only: the project where it all began, a wizard's tower, its lamp still lit
+        blue, gold = "#34507a", "#e8c24a"
+        o += [f'<path d="M{x - 4.2 * u:.2f},{y:.2f} q{1 * u:.2f},{-1.4 * u:.2f} {4.2 * u:.2f},{-1.5 * u:.2f} q{3.2 * u:.2f},{.1 * u:.2f} {4.2 * u:.2f},{1.5 * u:.2f}Z" fill="#b3a58c" {st}/>',
+              f'<path d="M{x - 2.2 * u:.2f},{y - 1 * u:.2f} L{x - 1.7 * u:.2f},{y - 10.2 * u:.2f} L{x + 1.7 * u:.2f},{y - 10.2 * u:.2f} L{x + 2.2 * u:.2f},{y - 1 * u:.2f}Z" fill="{wall}" {st}/>',
+              f'<path d="M{x - 2 * u:.2f},{y - 4 * u:.2f} h{4 * u:.2f} M{x - 1.9 * u:.2f},{y - 7 * u:.2f} h{3.8 * u:.2f}" stroke="{INK}" stroke-width="{.2 * u:.2f}" opacity=".45"/>',
+              f'<path d="M{x - .6 * u:.2f},{y - 1 * u:.2f} v{-1.6 * u:.2f} a{.6 * u:.2f},{.6 * u:.2f} 0 0 1 {1.2 * u:.2f},0 v{1.6 * u:.2f}Z" fill="#5a4636" {st}/>',
+              f'<circle cx="{x:.2f}" cy="{y - 8.4 * u:.2f}" r="{1.3 * u:.2f}" fill="#f6dd6a" opacity=".45"/>',
+              f'<path d="M{x - .5 * u:.2f},{y - 7.8 * u:.2f} v{-.9 * u:.2f} a{.5 * u:.2f},{.5 * u:.2f} 0 0 1 {1 * u:.2f},0 v{.9 * u:.2f}Z" fill="#f6dd6a" {st}/>',
+              f'<path d="M{x - .4 * u:.2f},{y - 4.8 * u:.2f} v{-.7 * u:.2f} a{.4 * u:.2f},{.4 * u:.2f} 0 0 1 {.8 * u:.2f},0 v{.7 * u:.2f}Z" fill="#5a4636"/>',
+              rect(x - 2.4 * u, y - 10.9 * u, 4.8 * u, .7 * u),
+              f'<path d="M{x - 2.7 * u:.2f},{y - 10.9 * u:.2f} Q{x - .6 * u:.2f},{y - 13 * u:.2f} {x - .1 * u:.2f},{y - 17.2 * u:.2f} '
+              f'Q{x + .6 * u:.2f},{y - 15.6 * u:.2f} {x + 1.6 * u:.2f},{y - 16.2 * u:.2f} Q{x + .6 * u:.2f},{y - 14.4 * u:.2f} {x + .9 * u:.2f},{y - 13.4 * u:.2f} '
+              f'Q{x + 1.6 * u:.2f},{y - 12 * u:.2f} {x + 2.7 * u:.2f},{y - 10.9 * u:.2f}Z" fill="{blue}" {st}/>']
+        for sx_, sy_, r_ in ((-.9, -11.8, .32), (.6, -12.6, .26), (-.2, -14.2, .24), (1.3, -11.5, .22)):
+            o.append(f'<path d="M{x + sx_ * u:.2f},{y + (sy_ - r_ * 1.6) * u:.2f} l{r_ * .5 * u:.2f},{r_ * 1.1 * u:.2f} l{r_ * 1.1 * u:.2f},{r_ * .5 * u:.2f} '
+                     f'l{-r_ * 1.1 * u:.2f},{r_ * .5 * u:.2f} l{-r_ * .5 * u:.2f},{r_ * 1.1 * u:.2f} l{-r_ * .5 * u:.2f},{-r_ * 1.1 * u:.2f} '
+                     f'l{-r_ * 1.1 * u:.2f},{-r_ * .5 * u:.2f} l{r_ * 1.1 * u:.2f},{-r_ * .5 * u:.2f}Z" fill="{gold}"/>')
     elif kind == "harbor":  # where sea lanes leave for an outside ecosystem
         o += [f'<path d="M{x - 6 * u:.2f},{y + .9 * u:.2f} q{1.5 * u:.2f},{-.7 * u:.2f} {3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0" fill="none" stroke="#2f8fa3" stroke-width="{u * .35:.2f}"/>',
               house(x - 5.2 * u, 3.4 * u, 3.4 * u),
@@ -555,7 +582,7 @@ def icon(kind, x, y, s, status):
               f'<path d="M{x - 1.9 * u:.2f},{y - 6.5 * u:.2f} L{x:.2f},{y - 10 * u:.2f} L{x + 1.9 * u:.2f},{y - 6.5 * u:.2f}Z" fill="#4c5f8c" {st}/>',
               f'<circle cx="{x:.2f}" cy="{y - 10.4 * u:.2f}" r="{.4 * u:.2f}" fill="#f2c14e"/>',
               f'<rect x="{x - .4 * u:.2f}" y="{y - 4.6 * u:.2f}" width="{.8 * u:.2f}" height="{1.2 * u:.2f}" fill="#f2c14e" {st}/>']
-    if status == "legacy" and kind != "oracle":
+    if status == "legacy" and kind != "wizard":
         o.insert(0, f'<ellipse cx="{x:.2f}" cy="{y - 3 * u:.2f}" rx="{6.8 * u:.2f}" ry="{5.4 * u:.2f}" fill="none" stroke="#c9a227" stroke-width="{u * .45:.2f}" stroke-dasharray="{u:.2f} {u * .6:.2f}"/>')
         o.append(f'<path d="M{x - 1.2 * u:.2f},{y - 9.2 * u:.2f} h{2.4 * u:.2f} v{1.4 * u:.2f} q0,{1.4 * u:.2f} {-1.2 * u:.2f},{2 * u:.2f} q{-1.2 * u:.2f},{-.6 * u:.2f} {-1.2 * u:.2f},{-2 * u:.2f}Z" fill="#c9a227" {st}/>')
     if status in ("ruins", "dormant"):
@@ -600,7 +627,7 @@ def wrap(s, n):
 
 def render(cfg, pk, g, pos, rat, W, H, seed=7):
     rng = np.random.default_rng(seed)
-    cont, regions = land(cfg, pk, pos, rat, W, H, rng)
+    cont, regions, wastes, ash = land(cfg, pk, pos, rat, W, H, rng)
     rat = place_region_names(cfg, pk, pos, rat, regions)
     bg, ov = textures(W, H, rng, 1.0)
     kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
@@ -630,10 +657,12 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     for r, geom in regions.items():
         fill, _ = TERRAIN[cfg["regions"][r]["terrain"]]
         o.append(f'<path d="{path_d(geom)}" fill="{fill}" opacity=".78" fill-rule="evenodd"/>')
-    borders = unary_union([geom.boundary for geom in regions.values()]).difference(cont.boundary.buffer(1.5))
+    for k, geom in ash.items():
+        o.append(f'<path d="{path_d(geom)}" fill="#8f8068" opacity=".75" fill-rule="evenodd"/>')
+    borders = unary_union([geom.boundary for geom in list(regions.values()) + list(ash.values())]).difference(cont.boundary.buffer(1.5))
     o.append(f'<path d="{path_d_lines(borders)}" fill="none" stroke="#8a3b2a" stroke-width=".9" stroke-dasharray="4 2 1 2" opacity=".65"/>')
     o.append(f'<path d="{path_d(cont)}" fill="none" stroke="{INK}" stroke-width="1.4"/>')
-    sub_labels = []
+    sub_labels, marshes = [], []
     for sname, sc in cfg.get("subregions", {}).items():
         members = [n for n in pos if pk[n]["sub"] == sname]
         if not members:
@@ -670,9 +699,15 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
         area = unary_union(cells).buffer(10, join_style=1).buffer(-10, join_style=1).intersection(reg)
         if area.geom_type == "MultiPolygon":
             area = unary_union([g for g in area.geoms if g.intersects(unary_union(blobs))])
+        if area.geom_type == "MultiPolygon":   # still in pieces: bridge them, a subregion is one piece of land
+            area = area.convex_hull.intersection(reg)
+            area = max(getattr(area, "geoms", [area]), key=lambda g: g.area)
         if area.is_empty:
             continue
         inner = area.boundary.difference(reg.boundary.buffer(1.2))
+        if sc.get("terrain") == "marsh":
+            marshes.append(area)
+            o.append(f'<path d="{path_d(area)}" fill="#9fae86" opacity=".55" stroke="none"/>')
         o.append(f'<path d="{path_d(area)}" fill="{INK}" fill-opacity=".05" stroke="none"/>')
         o.append(f'<path d="{path_d_lines(inner)}" fill="none" stroke="{INK}" stroke-width=".7" stroke-dasharray="1.2 1.6" stroke-opacity=".7"/>')
         # label inside the subregion where it collides with no town: try top, bottom, then corners
@@ -702,7 +737,11 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     keep = unary_union(keep)
     # roads (drawn under decorations' keep-outs but over terrain)
     kh = kingdom_harbors(g, kat, cont, keep)
-    o.append(draw_roads(pk, g, pos, kat, rng, kh, regions))
+    marks = {k for k, c in cfg["kingdoms"].items() if c.get("landmark") and k in kh}
+    for k in marks:   # a landmark stands on its own headland
+        kh[k] = (wastes[k][0], wastes[k][1] + 12)
+    keep = unary_union([keep] + [Polygon([(kh[k][0] - 32, kh[k][1] - 55), (kh[k][0] + 40, kh[k][1] - 55), (kh[k][0] + 40, kh[k][1] + 22), (kh[k][0] - 32, kh[k][1] + 22)]) for k in marks])
+    o.append(draw_roads(pk, g, pos, kat, rng, kh, regions, marks))
     # terrain decorations
     for r, geom in regions.items():
         _, gk = TERRAIN[cfg["regions"][r]["terrain"]]
@@ -713,7 +752,7 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
         for _ in range(int(geom.area * density * 3)):
             x, y = rng.uniform(minx, maxx), rng.uniform(miny, maxy)
             pt = Point(x, y)
-            if not inner.contains(pt) or keep.contains(pt) or any((x - a) ** 2 + (y - b) ** 2 < 120 for a, b in placed):
+            if not inner.contains(pt) or keep.contains(pt) or any(m.contains(pt) for m in marshes) or any((x - a) ** 2 + (y - b) ** 2 < 120 for a, b in placed):
                 continue
             placed.append((x, y))
             if len(placed) > geom.area * density:
@@ -726,6 +765,17 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
             if cfg["regions"][r]["terrain"] == "coast" and rng.random() < .3:
                 k = "tree"
             o.append(glyph(k, x, y, {"mountain": rng.uniform(5, 9), "volcano": rng.uniform(6, 9)}.get(k, rng.uniform(3, 4.5)), rng))
+    for m in marshes:   # pools and reed beds
+        minx, miny, maxx, maxy = m.bounds
+        inner, placed = m.buffer(-4), []
+        for _ in range(int(m.area / 25)):
+            x, y = rng.uniform(minx, maxx), rng.uniform(miny, maxy)
+            pt = Point(x, y)
+            if not inner.contains(pt) or keep.contains(pt) or any((x - a) ** 2 + (y - b) ** 2 < 90 for a, b in placed):
+                continue
+            placed.append((x, y))
+        for i, (x, y) in enumerate(sorted(placed, key=lambda p: p[1])):
+            o.append(glyph("pool" if i % 3 == 0 else "reeds", x, y, rng.uniform(3.5, 5.5), rng))
     o += sub_labels
     # region names
     for r, (x, y) in rat.items():
@@ -736,16 +786,14 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     for k, (x, y) in kh.items():
         c = cfg["kingdoms"][k]
         sx, sy = kat[k]   # a ship sailing off toward it
-        o.append(icon("harbor", x, y + 3, 24, "active"))
         sub = ", ".join(c["match"][:3]) + ("…" if len(c["match"]) > 3 else "")
-        if c.get("landmark") == "volcano":
-            # a burning mountain alone in the sea: the lane ends at its shore
-            o.append(volcano_isle(sx, sy))
-            lines = wrap(c["label"], 12)
-            for i, ln in enumerate(lines):
-                o.append(text(sx, sy + 13 + i * 7.5, ln, 7.5, "sc halo"))
-            o.append(text(sx, sy + 12 + len(lines) * 7.5, ", ".join(c["match"][:2]), 4.6, "it halo"))
+        if k in marks:
+            # a burning mountain the roads lead to, not a harbor
+            o.append(f'<g transform="translate({x:.1f} {y:.1f}) scale(1.5) translate({-x:.1f} {-y:.1f})">{volcano(x, y)}</g>')
+            o.append(text(x, y + 13, c["label"], 9, "sc halo"))
+            o.append(text(x, y + 19, ", ".join(c["match"][:3]), 4.6, "it halo"))
             continue
+        o.append(icon("harbor", x, y + 3, 24, "active"))
         o.append(f'<path d="M{sx - 5:.1f},{sy:.1f} h10 l-2,2.6 h-6Z" fill="#8d5a3a" stroke="{INK}" stroke-width=".5"/>'
                  f'<path d="M{sx:.1f},{sy:.1f} v-10 M{sx + .3:.1f},{sy - 9.5:.1f} q5,4 0,8.6Z" fill="#efe2c2" stroke="{INK}" stroke-width=".5"/>')
         # the destination is written out at sea, by the departing ship
@@ -926,11 +974,13 @@ def road_network(pk, g, pos, kh, regions):
     return edges, gates, where, sorted(set(sea))
 
 
-def draw_roads(pk, g, pos, kat, rng, kh, regions):
+def draw_roads(pk, g, pos, kat, rng, kh, regions, marks=()):
     edges, gates, where, sea = road_network(pk, g, pos, kh, regions)
     layers = {"sea": [], "highway": [], "feeder": [], "local": [], "path": []}
     lines = []
     for k in sea:
+        if k in marks:
+            continue
         layers["sea"].append(stroke(curve(kh[k], kat[k], rng, .06), "sea"))
     for (a, b), (cross, local, strong) in sorted(edges.items()):
         kind = ("highway" if cross >= 3 else "feeder") if cross else ("local" if strong else "path")
@@ -952,11 +1002,10 @@ def draw_roads(pk, g, pos, kat, rng, kh, regions):
     return "".join("".join(layers[k]) for k in ("sea", "path", "local", "feeder", "highway")) + marks
 
 
-def volcano_isle(x, y):
-    """A lone volcanic island, (x, y) its centre at the waterline: a dark cone
-    with glowing lava runs and a smoke plume drifting off."""
-    return (f'<path d="M{x - 22:.1f},{y + 3:.1f} q4,-5 10,-6 q8,-2 12,0 q8,1 12,1 q6,1 10,5 q-10,4 -22,4 q-14,0 -22,-4Z" '
-            f'fill="#8f8068" stroke="{INK}" stroke-width=".6"/>'
+def volcano(x, y):
+    """A lone burning mountain, (x, y) the centre of its foot: an ash plain,
+    a dark cone with glowing lava runs and a smoke plume drifting off."""
+    return (f'<ellipse cx="{x:.1f}" cy="{y:.1f}" rx="27" ry="7" fill="#6f6052" opacity=".35"/>'
             f'<path d="M{x - 17:.1f},{y:.1f} L{x - 4:.1f},{y - 26:.1f} L{x + 3:.1f},{y - 26:.1f} L{x + 17:.1f},{y + 1:.1f} Z" '
             f'fill="#5a4636" stroke="{INK}" stroke-width=".7" stroke-linejoin="round"/>'
             f'<path d="M{x + 3:.1f},{y - 26:.1f} L{x + 17:.1f},{y + 1:.1f} L{x + 6:.1f},{y + 1:.1f}Z" fill="#2e231a" opacity=".45"/>'
@@ -1041,7 +1090,7 @@ def legend(W, H, levels=(0.05, 0.2, 0.5, 1, 2)):
     o.append(gate_icon(x0 + 171, ly + 21) + text(x0 + 186, ly + 23, "Gate: where a road crosses a border", 4.4, anchor="start"))
     ly += 30
     o.append(icon("castle", x0 + 20, ly + 21, 11, "ruins") + text(x0 + 32, ly + 18, "Ruins: no longer developed", 4.6, anchor="start"))
-    o.append(icon("oracle", x0 + 170, ly + 21, 11, "active") + text(x0 + 184, ly + 18, "The Oracle: where it all began, still tended", 4.6, anchor="start"))
+    o.append(icon("wizard", x0 + 170, ly + 21, 11, "active") + text(x0 + 182, ly + 18, "The Wizard's Tower: where it all began", 4.6, anchor="start"))
     hy = ly + 36
     o.append(text(x0 + w / 2, hy, "Hearth fire: commits per day, last 6 months (or since founding)", 4.8, "it"))
     bounds = ["0"] + [f"{t:g}" for t in levels]
