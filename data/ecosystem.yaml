@@ -4,7 +4,7 @@
 #
 # Per package:
 #   region  one of the regions below (required unless hidden)
-#   kind    icon: temple (ExaPF only) | citadel | castle | town | village | forge | outpost | port | arena | bridge | tower
+#   kind    icon: oracle (ExaPF only) | citadel | castle | town | village | forge | outpost | port | arena | bridge | tower
 #   sub     subregion key (optional)
 #   tier    1 (capital) .. 4 (hamlet); default comes from GitHub stars
 #   hidden  true to leave it off the map (internal helpers, per-arch builds, ...)
@@ -72,7 +72,7 @@ kingdoms:
   jso:    {label: "JuliaSmoothOptimizers League", match: [NLPModels, SolverCore, Krylov, QuadraticModels, LinearOperators, NLPModelsJuMP, CUTEst, KrylovPreconditioners, QPSReader]}
   gpu:    {label: "Empire of JuliaGPU",        match: [CUDA, CUDACore, cuSPARSE, cuBLAS, cuSOLVER, KernelAbstractions, AMDGPU, oneAPI, Metal, GPUArrays, GPUCompiler, Adapt, Atomix]}
   classic: {label: "The Old Solver Guilds",    match: [Ipopt, HSL, HSL_jll, HiGHS, MUMPS_seq_jll, LDLFactorizations, Pardiso, Metis]}
-  enzyme: {label: "Enzyme Isles",              match: [Enzyme, ForwardDiff, SparseDiffTools]}
+  enzyme: {label: "Mount Doom of Enzyme", landmark: volcano, match: [Enzyme, ForwardDiff, SparseDiffTools]}
   mpi:    {label: "MPI Archipelago",           match: [MPI, Distributed]}
 
 packages:
@@ -138,7 +138,7 @@ packages:
 
   # ── Power Grid Coast ───────────────────────────────────────────────
   ExaModelsPower:        {region: power, kind: castle, tier: 2}
-  ExaPF:                 {region: power, kind: temple, tier: 1, status: legacy, label: "ExaPF", note: "Where the realm began: still tended, no longer growing"}
+  ExaPF:                 {region: power, kind: oracle, tier: 1, status: legacy, label: "ExaPF", note: "Where the realm began: still tended, no longer growing"}
   ExaPowerIO:            {region: power, kind: port}
   PowerParsers:          {hidden: true}
   BlockPowerFlow:        {hidden: true}

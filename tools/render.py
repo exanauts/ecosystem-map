@@ -130,7 +130,7 @@ def load(cfg_path, inv_path):
 # ───────────────────────────── layout ─────────────────────────────
 
 def display_label(p):
-    if p["kind"] == "temple":
+    if p["kind"] == "oracle":
         return p["label"]
     return p["label"] + {"ruins": " (ruins)", "legacy": " (legacy)"}.get(p["status"], "")
 
@@ -512,16 +512,28 @@ def icon(kind, x, y, s, status):
               f'<path d="M{x - 5 * u:.2f},{y:.2f} Q{x:.2f},{y - 4 * u:.2f} {x + 5 * u:.2f},{y:.2f}" fill="none" stroke="{wall}" stroke-width="{u * .5:.2f}"/>',
               f'<path d="M{x - 3 * u:.2f},{y + .2 * u:.2f} q{1.5 * u:.2f},{-2 * u:.2f} {3 * u:.2f},0 M{x:.2f},{y + .2 * u:.2f} q{1.5 * u:.2f},{-2 * u:.2f} {3 * u:.2f},0" fill="none" {st}/>',
               f'<path d="M{x - 5.5 * u:.2f},{y + 1.2 * u:.2f} q{1.5 * u:.2f},{-.6 * u:.2f} {3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0 t{2 * u:.2f},0" fill="none" stroke="#5c7f86" stroke-width="{u * .3:.2f}"/>']
-    elif kind == "temple":  # one only: the project where it all began
-        gold = "#c9a227"
-        o += [rect(x - 5.6 * u, y - .7 * u, 11.2 * u, .7 * u), rect(x - 5 * u, y - 1.4 * u, 10 * u, .7 * u),
-              rect(x - 4.6 * u, y - 6.6 * u, 9.2 * u, .8 * u)]
-        o += [rect(x + cx * u - .45 * u, y - 5.8 * u, .9 * u, 4.4 * u) for cx in (-3.8, -1.9, 0, 1.9, 3.8)]
-        o += [f'<path d="M{x - 5.2 * u:.2f},{y - 6.6 * u:.2f} L{x:.2f},{y - 9.4 * u:.2f} L{x + 5.2 * u:.2f},{y - 6.6 * u:.2f}Z" fill="{wall}" {st}/>',
-              f'<path d="M{x - 3.6 * u:.2f},{y - 6.95 * u:.2f} L{x:.2f},{y - 8.8 * u:.2f} L{x + 3.6 * u:.2f},{y - 6.95 * u:.2f}Z" fill="{gold}" opacity=".85"/>',
-              f'<circle cx="{x:.2f}" cy="{y - 10.4 * u:.2f}" r="{.75 * u:.2f}" fill="#f2c14e" {st}/>',
-              f'<path d="M{x:.2f},{y - 11.6 * u:.2f} v{-1.4 * u:.2f} M{x - 1.6 * u:.2f},{y - 10.4 * u:.2f} h{-1.2 * u:.2f} M{x + 1.6 * u:.2f},{y - 10.4 * u:.2f} h{1.2 * u:.2f} '
-              f'M{x - 1.1 * u:.2f},{y - 11.5 * u:.2f} l{-.9 * u:.2f},{-.9 * u:.2f} M{x + 1.1 * u:.2f},{y - 11.5 * u:.2f} l{.9 * u:.2f},{-.9 * u:.2f}" stroke="#e0a526" stroke-width="{.35 * u:.2f}" stroke-linecap="round"/>']
+    elif kind == "oracle":  # one only: the project where it all began, a domed sanctuary on a sea cliff
+        rock, rock2, gold = "#b3a58c", "#8f8068", "#c9a227"
+        o += [f'<path d="M{x - 7 * u:.2f},{y:.2f} L{x - 6.2 * u:.2f},{y - 2.2 * u:.2f} L{x - 4.8 * u:.2f},{y - 2.6 * u:.2f} '
+              f'L{x - 4.2 * u:.2f},{y - 3.6 * u:.2f} L{x + 4.6 * u:.2f},{y - 3.6 * u:.2f} L{x + 7.6 * u:.2f},{y - 3.2 * u:.2f} '
+              f'L{x + 8.2 * u:.2f},{y - 1.4 * u:.2f} L{x + 7.4 * u:.2f},{y:.2f}Z" fill="{rock}" {st}/>',
+              f'<path d="M{x - 5.4 * u:.2f},{y - 1.2 * u:.2f} l{1.6 * u:.2f},{-.5 * u:.2f} M{x + 1 * u:.2f},{y - 2.2 * u:.2f} l{2.4 * u:.2f},{.6 * u:.2f} '
+              f'M{x + 5.6 * u:.2f},{y - .9 * u:.2f} l{1.2 * u:.2f},{-1.3 * u:.2f} M{x - 2 * u:.2f},{y - .6 * u:.2f} l{1.4 * u:.2f},{-.9 * u:.2f}" '
+              f'stroke="{rock2}" stroke-width="{.3 * u:.2f}" fill="none"/>',
+              rect(x - 4.4 * u, y - 4.3 * u, 8.8 * u, .7 * u), rect(x - 3.9 * u, y - 4.9 * u, 7.8 * u, .6 * u)]
+        o += [rect(x + cx * u - .35 * u, y - 8.7 * u, .7 * u, 3.8 * u) for cx in (-3.1, -1.55, 0, 1.55, 3.1)]
+        o += [rect(x - 3.9 * u, y - 9.5 * u, 7.8 * u, .8 * u),
+              f'<path d="M{x - 3.6 * u:.2f},{y - 9.5 * u:.2f} A{3.6 * u:.2f},{3.1 * u:.2f} 0 0 1 {x + 3.6 * u:.2f},{y - 9.5 * u:.2f}Z" fill="{gold}" {st}/>',
+              f'<path d="M{x - 1.6 * u:.2f},{y - 11.6 * u:.2f} q{.6 * u:.2f},{-.9 * u:.2f} {1.6 * u:.2f},{-1 * u:.2f}" stroke="#f6e3a1" stroke-width="{.35 * u:.2f}" fill="none" stroke-linecap="round"/>',
+              f'<path d="M{x:.2f},{y - 12.6 * u:.2f} v{-1.2 * u:.2f}" {st}/>',
+              f'<circle cx="{x:.2f}" cy="{y - 14.1 * u:.2f}" r="{.4 * u:.2f}" fill="{gold}" {st}/>']
+        # the brazier on the cliff's edge, still lit
+        bx, by = x + 6.3 * u, y - 3.4 * u
+        o += [f'<path d="M{bx - 1 * u:.2f},{by:.2f} L{bx:.2f},{by - 2 * u:.2f} L{bx + 1 * u:.2f},{by:.2f} M{bx:.2f},{by:.2f} v{-2 * u:.2f}" {st} fill="none"/>',
+              f'<path d="M{bx - 1.3 * u:.2f},{by - 2.2 * u:.2f} h{2.6 * u:.2f} q{-.3 * u:.2f},{1 * u:.2f} {-1.3 * u:.2f},{1 * u:.2f} q{-1 * u:.2f},0 {-1.3 * u:.2f},{-1 * u:.2f}Z" fill="#8d5a3a" {st}/>',
+              f'<path d="M{bx - .9 * u:.2f},{by - 2.3 * u:.2f} q{-.2 * u:.2f},{-1.4 * u:.2f} {.5 * u:.2f},{-2.4 * u:.2f} q{.1 * u:.2f},{1 * u:.2f} {.5 * u:.2f},{1.1 * u:.2f} '
+              f'q{.2 * u:.2f},{-.8 * u:.2f} {.6 * u:.2f},{-1.2 * u:.2f} q{.4 * u:.2f},{1.4 * u:.2f} {-.1 * u:.2f},{2.5 * u:.2f}Z" fill="#ef9433" stroke="#c0392b" stroke-width="{.2 * u:.2f}"/>',
+              f'<path d="M{bx - .3 * u:.2f},{by - 2.3 * u:.2f} q{-.1 * u:.2f},{-.8 * u:.2f} {.3 * u:.2f},{-1.3 * u:.2f} q{.4 * u:.2f},{.7 * u:.2f} {.2 * u:.2f},{1.3 * u:.2f}Z" fill="#f6dd6a"/>']
     elif kind == "harbor":  # where sea lanes leave for an outside ecosystem
         o += [f'<path d="M{x - 6 * u:.2f},{y + .9 * u:.2f} q{1.5 * u:.2f},{-.7 * u:.2f} {3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0" fill="none" stroke="#2f8fa3" stroke-width="{u * .35:.2f}"/>',
               house(x - 5.2 * u, 3.4 * u, 3.4 * u),
@@ -543,7 +555,7 @@ def icon(kind, x, y, s, status):
               f'<path d="M{x - 1.9 * u:.2f},{y - 6.5 * u:.2f} L{x:.2f},{y - 10 * u:.2f} L{x + 1.9 * u:.2f},{y - 6.5 * u:.2f}Z" fill="#4c5f8c" {st}/>',
               f'<circle cx="{x:.2f}" cy="{y - 10.4 * u:.2f}" r="{.4 * u:.2f}" fill="#f2c14e"/>',
               f'<rect x="{x - .4 * u:.2f}" y="{y - 4.6 * u:.2f}" width="{.8 * u:.2f}" height="{1.2 * u:.2f}" fill="#f2c14e" {st}/>']
-    if status == "legacy" and kind != "temple":
+    if status == "legacy" and kind != "oracle":
         o.insert(0, f'<ellipse cx="{x:.2f}" cy="{y - 3 * u:.2f}" rx="{6.8 * u:.2f}" ry="{5.4 * u:.2f}" fill="none" stroke="#c9a227" stroke-width="{u * .45:.2f}" stroke-dasharray="{u:.2f} {u * .6:.2f}"/>')
         o.append(f'<path d="M{x - 1.2 * u:.2f},{y - 9.2 * u:.2f} h{2.4 * u:.2f} v{1.4 * u:.2f} q0,{1.4 * u:.2f} {-1.2 * u:.2f},{2 * u:.2f} q{-1.2 * u:.2f},{-.6 * u:.2f} {-1.2 * u:.2f},{-2 * u:.2f}Z" fill="#c9a227" {st}/>')
     if status in ("ruins", "dormant"):
@@ -689,9 +701,8 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
         keep.append(Polygon([(x - lw, y - 18), (x + lw, y - 18), (x + lw, y + 14), (x - lw, y + 14)]))
     keep = unary_union(keep)
     # roads (drawn under decorations' keep-outs but over terrain)
-    hubs = crossroads(pk, g, pos, regions, keep)
     kh = kingdom_harbors(g, kat, cont, keep)
-    o.append(draw_roads(pk, g, pos, hubs, kat, rng, kh, regions))
+    o.append(draw_roads(pk, g, pos, kat, rng, kh, regions))
     # terrain decorations
     for r, geom in regions.items():
         _, gk = TERRAIN[cfg["regions"][r]["terrain"]]
@@ -725,13 +736,21 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     for k, (x, y) in kh.items():
         c = cfg["kingdoms"][k]
         sx, sy = kat[k]   # a ship sailing off toward it
+        o.append(icon("harbor", x, y + 3, 24, "active"))
+        sub = ", ".join(c["match"][:3]) + ("…" if len(c["match"]) > 3 else "")
+        if c.get("landmark") == "volcano":
+            # a burning mountain alone in the sea: the lane ends at its shore
+            o.append(volcano_isle(sx, sy))
+            lines = wrap(c["label"], 12)
+            for i, ln in enumerate(lines):
+                o.append(text(sx, sy + 13 + i * 7.5, ln, 7.5, "sc halo"))
+            o.append(text(sx, sy + 12 + len(lines) * 7.5, ", ".join(c["match"][:2]), 4.6, "it halo"))
+            continue
         o.append(f'<path d="M{sx - 5:.1f},{sy:.1f} h10 l-2,2.6 h-6Z" fill="#8d5a3a" stroke="{INK}" stroke-width=".5"/>'
                  f'<path d="M{sx:.1f},{sy:.1f} v-10 M{sx + .3:.1f},{sy - 9.5:.1f} q5,4 0,8.6Z" fill="#efe2c2" stroke="{INK}" stroke-width=".5"/>')
-        o.append(icon("harbor", x, y + 3, 24, "active"))
         # the destination is written out at sea, by the departing ship
         lines = wrap("To the " + c["label"].removeprefix("The "), 24)
         ly = sy + 9 if sy > y else sy - 14 - 7.5 * len(lines)
-        sub = ", ".join(c["match"][:3]) + ("…" if len(c["match"]) > 3 else "")
         if sx < 150 or sx > W - 150:
             # on the side edges, write the destination along the border so it stays at sea
             rot, tx = (-90, 40) if sx < W / 2 else (90, W - 40)
@@ -742,8 +761,6 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
             for i, ln in enumerate(lines):
                 o.append(text(sx, ly + i * 7.5, ln, 7, "sc halo"))
             o.append(text(sx, ly - 1 + len(lines) * 7.5, sub, 4.6, "it halo"))
-    for r, (x, y) in hubs.items():
-        o.append(signpost(x, y, 20))
     # settlements
     for n in sorted(pos, key=lambda n: pos[n][1]):
         p = pk[n]; x, y = pos[n]; s = TIER_SIZE[p["tier"]]; f = TIER_FONT[p["tier"]]
@@ -769,32 +786,6 @@ ROAD = {  # stroke, casing, base width (mm), dash
     "path":    ("#e8662e", None, 0.7, "0.6 1.6"),
     "sea":     ("#1fa3bb", "#f3e6c4", 1.0, "4 2.5"),
 }
-
-
-def crossroads(pk, g, pos, regions, keep):
-    """One collector node per region, where its cross-region and outside roads meet:
-    the centroid of the towns that use it, moved to the nearest free spot in the region."""
-    users = {}
-    for a, b in g.edges():
-        if b.startswith("K:") or pk[a]["region"] != pk[b]["region"]:
-            users.setdefault(pk[a]["region"], set()).add(a)
-            if not b.startswith("K:"):
-                users.setdefault(pk[b]["region"], set()).add(b)
-    hubs = {}
-    for r, ns in users.items():
-        cx, cy = np.mean([pos[n] for n in ns], axis=0)
-        inner = regions[r].buffer(-12)
-        best = None
-        for rad in np.arange(0, 200, 4):
-            for t in np.linspace(0, 2 * np.pi, max(int(rad / 2), 1), endpoint=False):
-                pt = Point(cx + rad * math.cos(t), cy + rad * math.sin(t))
-                if inner.contains(pt) and not keep.buffer(4).contains(pt):
-                    best = (pt.x, pt.y)
-                    break
-            if best:
-                break
-        hubs[r] = best or (cx, cy)
-    return hubs
 
 
 def curve(p, q, rng, bend=.15, lines=None):
@@ -845,92 +836,138 @@ def kingdom_harbors(g, kat, cont, keep):
     return out
 
 
-def draw_roads(pk, g, pos, hubs, kat, rng, kh=None, regions=None):
-    """Local roads join towns of one region directly; every other dependency is
-    bundled: town -> feeder -> crossroads -> highway or sea lane -> destination."""
+def road_network(pk, g, pos, kh, regions):
+    """Roads as a network, not one line per dependency. Inside a region the
+    towns, its border gates and its harbor are joined by a Euclidean minimum
+    spanning tree (planar, so its roads never cross), with a direct road added
+    only where the tree makes a dependency take a long detour. Between regions
+    traffic passes through one gate per pair of neighbouring regions. Every
+    dependency is routed over this network, and a road's class and width come
+    from the traffic it carries."""
     weak = g.graph.get("weak", set())
-    seg = {}   # (kind, a, b) -> count
-    def add(kind, a, b):
-        key = (kind,) + tuple(sorted((a, b))) if kind != "sea" else (kind, a, b)
-        seg[key] = seg.get(key, 0) + 1
-    local = []
-    # road network between crossroads of neighbouring regions
-    net = nx.Graph()
-    rs = [r for r in hubs if r in regions]
-    net.add_nodes_from(rs)
+    rs = sorted(regions)
+    towns_of = {r: [n for n in pos if pk[n]["region"] == r] for r in rs}
+    centre = {r: np.mean([pos[n] for n in towns_of[r]], axis=0) if towns_of[r] else
+              np.array(regions[r].representative_point().coords[0]) for r in rs}
+    adj = nx.Graph()
+    adj.add_nodes_from(rs)
     for i, u in enumerate(rs):
         for v in rs[i + 1:]:
-            if regions[u].buffer(2).intersects(regions[v]):
-                net.add_edge(u, v, w=math.dist(hubs[u], hubs[v]))
+            if regions[u].buffer(1.5).intersection(regions[v].buffer(1.5)).area > 30:
+                adj.add_edge(u, v, w=math.dist(centre[u], centre[v]))
     harbor_region = {k: min(rs, key=lambda r: regions[r].distance(Point(p))) for k, p in (kh or {}).items()}
     gates = {}
     def gate(u, v):
-        """Where the highway between neighbouring regions u and v crosses their border."""
         key = tuple(sorted((u, v)))
         if key not in gates:
-            border = regions[u].boundary.intersection(regions[v].buffer(1.5))
-            mid = Point((hubs[u][0] + hubs[v][0]) / 2, (hubs[u][1] + hubs[v][1]) / 2)
+            border = regions[u].buffer(.8).intersection(regions[v].buffer(.8)).centroid if False else \
+                regions[u].boundary.intersection(regions[v].buffer(1.5))
+            mid = Point(*((centre[u] + centre[v]) / 2))
             p = border.interpolate(border.project(mid)) if not border.is_empty else mid
             gates[key] = (p.x, p.y)
         return "G:" + "|".join(key)
-    def travel(route, end=None):
-        """Highway stops: own crossroads, then only border gates; through-traffic
-        never visits the crossroads of regions it merely crosses."""
-        stops = ["H:" + route[0]] + [gate(u, v) for u, v in zip(route, route[1:])]
-        stops.append(end or "H:" + route[-1])
-        for u, v in zip(stops, stops[1:]):
-            if u != v:
-                add("highway", u, v)
+    demand = {r: [] for r in rs}   # region -> [(s, t, cross, weak)]
+    def travel(a, ra, end, rb, w):
+        route = nx.shortest_path(adj, ra, rb, weight="w") if nx.has_path(adj, ra, rb) else [ra, rb]
+        stops = [a] + [gate(u, v) for u, v in zip(route, route[1:])] + [end]
+        for r, s, t in zip(route, stops, stops[1:]):
+            demand[r].append((s, t, True, w))
+    sea = []
     for a, b in g.edges():
-        ra = pk[a]["region"]
+        ra, w = pk[a]["region"], (a, b) in weak
         if b.startswith("K:"):
             k = b[2:]
-            add("feeder", a, "H:" + ra)
-            # overland to the harbor through neighbouring regions' crossroads
-            route = nx.shortest_path(net, ra, harbor_region[k], weight="w")
-            travel(route, "B:" + k); add("sea", "B:" + k, b)
+            travel(a, ra, "B:" + k, harbor_region[k], w)
+            sea.append(k)
         elif pk[b]["region"] == ra:
-            local.append((a, b, (a, b) in weak))
+            demand[ra].append((a, b, False, w))
         else:
-            rb = pk[b]["region"]
-            add("feeder", a, "H:" + ra); add("feeder", b, "H:" + rb)
-            if nx.has_path(net, ra, rb):
-                travel(nx.shortest_path(net, ra, rb, weight="w"))
-            else:
-                add("highway", "H:" + ra, "H:" + rb)
+            travel(a, ra, b, pk[b]["region"], w)
     def where(n):
         if n.startswith("B:"):
             return kh[n[2:]]
         if n.startswith("G:"):
             return gates[tuple(n[2:].split("|"))]
-        return hubs[n[2:]] if n.startswith("H:") else kat[n[2:]] if n.startswith("K:") else pos[n]
+        return pos[n]
+    edges = {}   # (a, b) sorted -> [cross uses, local uses, strong uses]
+    for r in rs:
+        dem = [d for d in demand[r] if d[0] != d[1]]
+        terms = sorted({x for s, t, *_ in dem for x in (s, t)})
+        if len(terms) < 2:
+            continue
+        reg = regions[r].buffer(3)
+        G = nx.Graph()
+        for i, u in enumerate(terms):
+            for v in terms[i + 1:]:
+                seg = LineString([where(u), where(v)])
+                # a road that leaves its region costs more, so the tree hugs the land
+                G.add_edge(u, v, w=seg.length * (1 + 4 * seg.difference(reg).length / max(seg.length, 1e-6)))
+        T = nx.minimum_spanning_tree(G, weight="w")
+        segs = {tuple(sorted(e)): LineString([where(e[0]), where(e[1])]) for e in T.edges()}
+        # shortcuts for long detours, only where they cross no road and stay on the land
+        for s, t, *_ in sorted(dem, key=lambda d: -nx.shortest_path_length(T, d[0], d[1], weight="w")
+                                / max(math.dist(where(d[0]), where(d[1])), 1)):
+            direct = math.dist(where(s), where(t))
+            if nx.shortest_path_length(T, s, t, weight="w") < 2.2 * direct:
+                continue
+            seg = LineString([where(s), where(t)])
+            if seg.difference(reg).length > 1 or any(
+                    seg.crosses(o) and seg.intersection(o).distance(Point(where(s))) > .5
+                    and seg.intersection(o).distance(Point(where(t))) > .5 for o in segs.values()):
+                continue
+            T.add_edge(s, t, w=seg.length)
+            segs[tuple(sorted((s, t)))] = seg
+        for s, t, cross, w in dem:
+            path = nx.shortest_path(T, s, t, weight="w")
+            for u, v in zip(path, path[1:]):
+                e = edges.setdefault(tuple(sorted((u, v))), [0, 0, 0])
+                e[0 if cross else 1] += 1
+                e[2] += not w
+    return edges, gates, where, sorted(set(sea))
+
+
+def draw_roads(pk, g, pos, kat, rng, kh, regions):
+    edges, gates, where, sea = road_network(pk, g, pos, kh, regions)
     layers = {"sea": [], "highway": [], "feeder": [], "local": [], "path": []}
-    lines = {"highway": [], "feeder": [], "local": [], "path": [], "sea": []}
-    for (kind, a, b), n in sorted(seg.items()):
-        layers[kind].append(stroke(curve(where(a), where(b), rng, .06 if kind != "feeder" else .03, lines[kind]), kind, n))
-    for a, b, w in local:
-        k = "path" if w else "local"
-        layers[k].append(stroke(curve(pos[a], pos[b], rng, .07, lines[k]), k))
-    # where two land roads still cross, put a small junction so it reads as a crossroads
-    nodes = [Point(p) for p in list(pos.values()) + list(hubs.values()) + list((kh or {}).values()) + list(gates.values())]
-    land_lines = lines["highway"] + lines["feeder"] + lines["local"]
-    junctions = []
+    lines = []
+    for k in sea:
+        layers["sea"].append(stroke(curve(kh[k], kat[k], rng, .06), "sea"))
+    for (a, b), (cross, local, strong) in sorted(edges.items()):
+        kind = ("highway" if cross >= 3 else "feeder") if cross else ("local" if strong else "path")
+        layers[kind].append(stroke(curve(where(a), where(b), rng, .05, lines), kind, max(1, cross - 1) if kind == "highway" else 1))
+    # the network is planar by construction; count what is left so a regression shows
+    nodes = [Point(where(n)) for e in edges for n in e]
     STATS["crossings"] = 0
-    for i, l1 in enumerate(land_lines):
-        for l2 in land_lines[i + 1:]:
+    junctions = []
+    for i, l1 in enumerate(lines):
+        for l2 in lines[i + 1:]:
             x = l1.intersection(l2)
             for pt in getattr(x, "geoms", [x]):
-                if pt.geom_type != "Point" or any(pt.distance(nd) < 9 for nd in nodes):
-                    continue
-                STATS["crossings"] += 1
-                if any(pt.distance(nd) < 18 for nd in nodes):
-                    continue
-                if all(pt.distance(j) > 14 for j in junctions):
+                if pt.geom_type == "Point" and all(pt.distance(nd) > 6 for nd in nodes):
+                    STATS["crossings"] += 1
                     junctions.append(pt)
     marks = "".join(signpost(j.x, j.y, 8, 2) for j in junctions)
-    used = {n for (_, a, b) in seg for n in (a, b) if n.startswith("G:")}
+    used = {n for e in edges for n in e if n.startswith("G:")}
     marks += "".join(gate_icon(*gates[tuple(n[2:].split("|"))]) for n in sorted(used))
-    return "".join("".join(layers[k]) for k in ("sea", "local", "path", "feeder", "highway")) + marks
+    return "".join("".join(layers[k]) for k in ("sea", "path", "local", "feeder", "highway")) + marks
+
+
+def volcano_isle(x, y):
+    """A lone volcanic island, (x, y) its centre at the waterline: a dark cone
+    with glowing lava runs and a smoke plume drifting off."""
+    return (f'<path d="M{x - 22:.1f},{y + 3:.1f} q4,-5 10,-6 q8,-2 12,0 q8,1 12,1 q6,1 10,5 q-10,4 -22,4 q-14,0 -22,-4Z" '
+            f'fill="#8f8068" stroke="{INK}" stroke-width=".6"/>'
+            f'<path d="M{x - 17:.1f},{y:.1f} L{x - 4:.1f},{y - 26:.1f} L{x + 3:.1f},{y - 26:.1f} L{x + 17:.1f},{y + 1:.1f} Z" '
+            f'fill="#5a4636" stroke="{INK}" stroke-width=".7" stroke-linejoin="round"/>'
+            f'<path d="M{x + 3:.1f},{y - 26:.1f} L{x + 17:.1f},{y + 1:.1f} L{x + 6:.1f},{y + 1:.1f}Z" fill="#2e231a" opacity=".45"/>'
+            f'<path d="M{x - 4:.1f},{y - 26:.1f} Q{x - .5:.1f},{y - 23:.1f} {x + 3:.1f},{y - 26:.1f}" fill="#e2622a" stroke="#c02a26" stroke-width=".5"/>'
+            f'<path d="M{x - 1.5:.1f},{y - 24.5:.1f} q-1.5,6 -4,9 q-2,4 -5,9 M{x + 1:.1f},{y - 24.5:.1f} q1,7 3.5,12 q1.5,3 4,8" '
+            f'fill="none" stroke="#ef9433" stroke-width="1.1" stroke-linecap="round"/>'
+            f'<path d="M{x - 1.5:.1f},{y - 24.5:.1f} q-1.5,6 -4,9 q-2,4 -5,9 M{x + 1:.1f},{y - 24.5:.1f} q1,7 3.5,12 q1.5,3 4,8" '
+            f'fill="none" stroke="#f6dd6a" stroke-width=".4" stroke-linecap="round"/>'
+            + "".join(f'<circle cx="{x + dx:.1f}" cy="{y - 28 - dy:.1f}" r="{r:.1f}" fill="#6f6660" opacity="{op}"/>'
+                      for dx, dy, r, op in ((0, 0, 3, .75), (2, 4, 3.6, .65), (5, 8, 4.2, .55), (9, 11, 4.6, .45), (14, 13, 4.8, .35), (19, 14, 4.6, .25)))
+            + f'<ellipse cx="{x:.1f}" cy="{y - 26:.1f}" rx="7" ry="3" fill="#e2622a" opacity=".35"/>')
 
 
 def gate_icon(x, y):
@@ -979,7 +1016,7 @@ def cartouche(cfg, W):
             f'fill="#f4e7c6" stroke="{INK}" stroke-width="1.4"/>'
             f'<path d="M{x + 6},{y + 14} q0,-8 8,-8 h{w - 28} q8,0 8,8 v{h - 28} q0,8 -8,8 h{-(w - 28)} q-8,0 -8,-8Z" fill="none" stroke="{INK}" stroke-width=".5"/>'
             + text(W / 2, y + 42, cfg["title"], 25, "deco") + text(W / 2, y + 62, cfg.get("subtitle", ""), 10, "it")
-            + text(W / 2, y + 77, "Towns are packages · roads are dependencies · regions are domains", 6, "sc", extra='opacity=".8"')
+            + text(W / 2, y + 77, "Towns are packages · roads carry dependencies · regions are domains", 6, "sc", extra='opacity=".8"')
             + "</g>")
 
 
@@ -993,19 +1030,18 @@ def legend(W, H, levels=(0.05, 0.2, 0.5, 1, 2)):
         o.append(icon(k, cx, cy + 4, 12 if k != "citadel" else 10, "active"))
         o.append(text(cx + 12, cy + 2, lab, 4.6, anchor="start"))
     ly = y0 + 128
-    for i, (kind, lab) in enumerate([("highway", "Cobblestone highway: bundled, between regions"), ("local", "Road: depends on, same region"),
-                                     ("feeder", "Dirt path: town to its crossroads"), ("path", "Footpath: optional extension (weak dep)"),
+    for i, (kind, lab) in enumerate([("highway", "Highway: the main way between regions"), ("local", "Road: within a region"),
+                                     ("feeder", "Track: lighter traffic between regions"), ("path", "Footpath: optional extension (weak dep)"),
                                      ("sea", "Sea lane: from a harbor to an outside ecosystem")]):
         cx, cy = x0 + 10 + (i % 2) * 150, ly - 6 + (i // 2) * 9
         o.append(stroke(f"M{cx},{cy} h22", kind, 2 if kind in ("highway", "sea") else 1) + text(cx + 26, cy + 1.5, lab, 4.4, anchor="start"))
-    o.append(signpost(x0 + 171, ly + 15, 11) + signpost(x0 + 180, ly + 15, 7, 2)
-             + text(x0 + 186, ly + 11, "Crossroads: where a region's roads meet;", 4.4, anchor="start")
-             + text(x0 + 186, ly + 16, "small signs mark other crossings", 4.4, anchor="start"))
+    o.append(text(x0 + 186, ly + 13, "Follow the roads from a town to reach", 4.4, anchor="start")
+             + text(x0 + 186, ly + 18, "everything it depends on", 4.4, anchor="start"))
     o.append(icon("harbor", x0 + 21, ly + 25, 13, "active") + text(x0 + 36, ly + 23, "Harbor: the way to an outside ecosystem", 4.4, anchor="start"))
-    o.append(gate_icon(x0 + 171, ly + 21) + text(x0 + 186, ly + 23, "Gate: a highway crossing a border", 4.4, anchor="start"))
+    o.append(gate_icon(x0 + 171, ly + 21) + text(x0 + 186, ly + 23, "Gate: where a road crosses a border", 4.4, anchor="start"))
     ly += 30
     o.append(icon("castle", x0 + 20, ly + 21, 11, "ruins") + text(x0 + 32, ly + 18, "Ruins: no longer developed", 4.6, anchor="start"))
-    o.append(icon("temple", x0 + 170, ly + 21, 11, "active") + text(x0 + 182, ly + 18, "The Temple: where it all began", 4.6, anchor="start"))
+    o.append(icon("oracle", x0 + 170, ly + 21, 11, "active") + text(x0 + 184, ly + 18, "The Oracle: where it all began, still tended", 4.6, anchor="start"))
     hy = ly + 36
     o.append(text(x0 + w / 2, hy, "Hearth fire: commits per day, last 6 months (or since founding)", 4.8, "it"))
     bounds = ["0"] + [f"{t:g}" for t in levels]

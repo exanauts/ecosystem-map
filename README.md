@@ -30,7 +30,12 @@ road length, subregion cohesion) from a few force-layout seeds, then a small
 nudge that pulls apart town labels still touching. `--iters 0 --no-slots`
 skips it. The render pins Python's hash seed, so the same data always gives
 the same map.
-The render prints how many road crossings were drawn. To fix a town or region in place, give it `at: [x, y]` (millimetres
+Roads are a network rather than one line per dependency: in each region the
+towns, border gates and harbor are joined by a minimum spanning tree (plus a
+direct road where the tree would force a long detour), regions connect through
+one gate per neighbouring pair, and every dependency is routed over that network.
+A road's class and width come from the traffic it carries. The tree is planar,
+so roads do not cross; the render prints how many crossings were drawn (0). To fix a town or region in place, give it `at: [x, y]` (millimetres
 from the top-left corner) in `ecosystem.yaml`; `build/layout.json` has the
 current positions to copy from.
 
