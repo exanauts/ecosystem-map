@@ -34,7 +34,7 @@ TIER_SIZE = {1: 42, 2: 30, 3: 21, 4: 16}
 TIER_FONT = {1: 17, 2: 12.5, 3: 9, 4: 7.5}
 KIND_NAMES = {"citadel": "Capital: a core package", "castle": "Solver", "town": "Package",
               "village": "Small package", "forge": "Linear solver / kernels", "outpost": "Hardware backend",
-              "port": "File format or language gateway", "arena": "Benchmark set", "bridge": "Interface to another ecosystem",
+              "harbor": "Interface: formats, languages, other ecosystems", "arena": "Benchmark set",
               "tower": "Tool or research add-on"}
 
 
@@ -163,7 +163,7 @@ def layout(cfg, pk, g, W, H, seed=7):
         X = np.vstack([X, [x, y]]); cen = np.vstack([cen, [x, y]]); pinned = np.append(pinned, True)
         hw = np.append(hw, measure(cfg["regions"][r]["label"].upper(), 13, "deco", 2.5) / 2 + 8); hh = np.append(hh, 15); off = np.append(off, -1)
     # poster furniture (legend, compass) as fixed obstacles: (cx, cy, half-w, half-h)
-    for i, (x, y, a, b) in enumerate([(W - 182, H - 144, 175, 134), (80, H - 95, 60, 60)]):
+    for i, (x, y, a, b) in enumerate([(W - 182, H - 139, 175, 129), (80, H - 95, 60, 60)]):
         names.append(f"F:{i}"); idx[f"F:{i}"] = len(names) - 1
         X = np.vstack([X, [x, y]]); cen = np.vstack([cen, [x, y]]); pinned = np.append(pinned, True)
         hw = np.append(hw, a); hh = np.append(hh, b); off = np.append(off, 0)
@@ -267,7 +267,7 @@ def land(cfg, pk, pos, rat, W, H, rng):
     kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
     tw = max(measure(cfg["title"], 25, "deco") + 80, 300) / 2
     furniture = [Point(p).buffer(48) for p in kat.values()]
-    furniture += [Polygon([(W - 345, H - 269), (W - 20, H - 269), (W - 20, H - 20), (W - 345, H - 20)]).buffer(10),  # legend
+    furniture += [Polygon([(W - 345, H - 259), (W - 20, H - 259), (W - 20, H - 20), (W - 345, H - 20)]).buffer(10),  # legend
                   Point(80, H - 95).buffer(55),  # compass
                   Polygon([(W / 2 - tw, 20), (W / 2 + tw, 20), (W / 2 + tw, 140), (W / 2 - tw, 140)]).buffer(8)]  # title
     cont = cont.difference(unary_union(furniture))
@@ -411,11 +411,16 @@ def icon(kind, x, y, s, status):
     elif kind == "outpost":
         o += [rect(x - 1.2 * u, y - 6 * u, 2.4 * u, 6 * u), roof_tri(x - 1.8 * u, y - 6 * u, 3.6 * u, 2.4 * u),
               f'<path d="M{x - 3 * u:.2f},{y:.2f} L{x - 1.2 * u:.2f},{y - 3 * u:.2f} M{x + 3 * u:.2f},{y:.2f} L{x + 1.2 * u:.2f},{y - 3 * u:.2f}" {st} fill="none"/>']
-    elif kind == "port":
-        o += [house(x - 4 * u, 3.2 * u, 3.4 * u), rect(x - .5 * u, y - 7 * u, 1.6 * u, 7 * u),
-              f'<circle cx="{x + .3 * u:.2f}" cy="{y - 7.6 * u:.2f}" r="{u * .8:.2f}" fill="#f2c14e" {st}/>',
-              f'<path d="M{x + 1.5 * u:.2f},{y - .3 * u:.2f} h{3.5 * u:.2f}" {st}/>',
-              f'<path d="M{x + 2 * u:.2f},{y + .6 * u:.2f} h{2.8 * u:.2f} l{-.5 * u:.2f},{.8 * u:.2f} h{-1.8 * u:.2f}Z M{x + 3.4 * u:.2f},{y + .6 * u:.2f} v{-2.4 * u:.2f} l{1.2 * u:.2f},{1.8 * u:.2f}Z" fill="{wall}" {st}/>']
+    elif kind in ("harbor", "port", "bridge"):  # interface to formats, languages, other ecosystems
+        o += [f'<path d="M{x - 6 * u:.2f},{y + .9 * u:.2f} q{1.5 * u:.2f},{-.7 * u:.2f} {3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0 t{3 * u:.2f},0" fill="none" stroke="#2f8fa3" stroke-width="{u * .35:.2f}"/>',
+              house(x - 5.2 * u, 3.4 * u, 3.4 * u),
+              rect(x - 1.6 * u, y - 1.1 * u, 7 * u, .8 * u, "#a07b55")] + \
+             [f'<path d="M{x + px * u:.2f},{y - .3 * u:.2f} v{1.4 * u:.2f}" {st}/>' for px in (-1, 1.6, 4.2)] + \
+             [f'<path d="M{x + 1 * u:.2f},{y - 2.6 * u:.2f} h{4.6 * u:.2f} l{-.8 * u:.2f},{1.2 * u:.2f} h{-3 * u:.2f}Z" fill="#8d5a3a" {st}/>',
+              f'<path d="M{x + 3.3 * u:.2f},{y - 2.6 * u:.2f} v{-5.2 * u:.2f}" {st}/>',
+              f'<path d="M{x + 3.5 * u:.2f},{y - 7.6 * u:.2f} q{2.4 * u:.2f},{2 * u:.2f} 0,{4.4 * u:.2f}Z" fill="{wall}" {st}/>',
+              f'<path d="M{x + 3.1 * u:.2f},{y - 7.2 * u:.2f} q{-2 * u:.2f},{1.8 * u:.2f} 0,{4 * u:.2f}Z" fill="{wall}" {st}/>',
+              f'<path d="M{x + 3.3 * u:.2f},{y - 7.8 * u:.2f} l{1.4 * u:.2f},{.4 * u:.2f} l{-1.4 * u:.2f},{.4 * u:.2f}" fill="#a2412b"/>']
     elif kind == "arena":
         o += [f'<ellipse cx="{x:.2f}" cy="{y - 2 * u:.2f}" rx="{4.5 * u:.2f}" ry="{2.2 * u:.2f}" fill="{wall}" {st}/>',
               f'<ellipse cx="{x:.2f}" cy="{y - 2.6 * u:.2f}" rx="{3 * u:.2f}" ry="{1.2 * u:.2f}" fill="#d9c08e" {st}/>',
@@ -530,8 +535,7 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     keep = unary_union(keep)
     # roads (drawn under decorations' keep-outs but over terrain)
     hubs = crossroads(pk, g, pos, regions, keep)
-    ports = harbors(pk, g, hubs, kat, regions, cont)
-    o.append(draw_roads(pk, g, pos, hubs, kat, rng, ports))
+    o.append(draw_roads(pk, g, pos, hubs, kat, rng))
     # terrain decorations
     for r, geom in regions.items():
         _, gk = TERRAIN[cfg["regions"][r]["terrain"]]
@@ -571,8 +575,6 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
         o.append(text(x, y + 14 + len(lines) * 8.5, ", ".join(c["match"][:3]) + ("…" if len(c["match"]) > 3 else ""), 4.2, "it halo"))
     for r, (x, y) in hubs.items():
         o.append(signpost(x, y))
-    for x, y in set(ports.values()) - set(hubs.values()):
-        o.append(harbor(x, y))
     # settlements
     for n in sorted(pos, key=lambda n: pos[n][1]):
         p = pk[n]; x, y = pos[n]; s = TIER_SIZE[p["tier"]]; f = TIER_FONT[p["tier"]]
@@ -651,37 +653,6 @@ def stroke(d, kind, n=1):
     return out
 
 
-def harbors(pk, g, hubs, kat, regions, cont):
-    """Harbors on each region's coast, one per direction of trade: for every
-    (region, kingdom) pair, the coast point nearest the kingdom; harbors of one
-    region closer than 80 mm are merged. Returns {(region, kingdom): (x, y)}."""
-    pairs = {(pk[a]["region"], b[2:]) for a, b in g.edges() if b.startswith("K:")}
-    out, placed = {}, {}
-    shore = cont.boundary
-    for r, k in sorted(pairs):
-        coast = regions[r].boundary.intersection(shore.buffer(.8))
-        if coast.is_empty:
-            out[(r, k)] = hubs[r]
-            continue
-        # the coast point whose sea lane to the kingdom crosses the least land
-        lines = getattr(coast, "geoms", [coast])
-        cands = [l.interpolate(t) for l in lines if l.length > 0 for t in np.arange(0, l.length, 5)]
-        inland = cont.buffer(-3)
-        p = min(cands, key=lambda c: 4 * LineString([(c.x, c.y), kat[k]]).intersection(inland).length
-                + math.dist((c.x, c.y), kat[k]))
-        near = [q for q in placed.get(r, []) if math.dist(q, (p.x, p.y)) < 80]
-        if near:
-            out[(r, k)] = near[0]
-        else:
-            # step a little inland so the icon sits on the shore, not in the water
-            hx, hy = hubs[r]
-            d = math.dist((hx, hy), (p.x, p.y)) or 1
-            q = (p.x + (hx - p.x) * 5 / d, p.y + (hy - p.y) * 5 / d)
-            placed.setdefault(r, []).append(q)
-            out[(r, k)] = q
-    return out
-
-
 def draw_roads(pk, g, pos, hubs, kat, rng, ports=None):
     """Local roads join towns of one region directly; every other dependency is
     bundled: town -> feeder -> crossroads -> highway or sea lane -> destination."""
@@ -694,8 +665,7 @@ def draw_roads(pk, g, pos, hubs, kat, rng, ports=None):
     for a, b in g.edges():
         ra = pk[a]["region"]
         if b.startswith("K:"):
-            port = "P:" + ra + "|" + b[2:]
-            add("feeder", a, "H:" + ra); add("feeder", "H:" + ra, port); add("sea", port, b)
+            add("feeder", a, "H:" + ra); add("sea", "H:" + ra, b)
         elif pk[b]["region"] == ra:
             local.append((a, b, (a, b) in weak))
         else:
@@ -721,15 +691,6 @@ def signpost(x, y):
             f'fill="#f6e3b4" stroke="#5a3a1a" stroke-width=".5"/>')
 
 
-def harbor(x, y):
-    """Harbor marker: an anchor on a pier."""
-    return (f'<rect x="{x - 6:.1f}" y="{y + 1.2:.1f}" width="12" height="1.6" fill="#8d6e55" stroke="#5a3a1a" stroke-width=".4"/>'
-            f'<circle cx="{x:.1f}" cy="{y - 2.5:.1f}" r="5.2" fill="#e6f2f2" stroke="#1f6f80" stroke-width=".8"/>'
-            f'<path d="M{x:.1f},{y - 6:.1f} v6.2 M{x - 2:.1f},{y - 4.6:.1f} h4 M{x - 3:.1f},{y - 1.6:.1f} q3,3 6,0" '
-            f'fill="none" stroke="#1f6f80" stroke-width=".8" stroke-linecap="round"/>'
-            f'<circle cx="{x:.1f}" cy="{y - 6.6:.1f}" r=".8" fill="none" stroke="#1f6f80" stroke-width=".6"/>')
-
-
 def path_d_lines(geom):
     parts = getattr(geom, "geoms", [geom])
     out = []
@@ -752,7 +713,7 @@ def cartouche(cfg, W):
 
 
 def legend(W, H, levels=(0.05, 0.2, 0.5, 1, 2)):
-    x0, y0, w, h = W - 330, H - 254, 300, 224
+    x0, y0, w, h = W - 330, H - 244, 300, 214
     o = [f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="4" fill="#f4e7c6" stroke="{INK}" stroke-width="1" opacity=".95"/>',
          text(x0 + w / 2, y0 + 12, "LEGEND", 8, "deco", extra='letter-spacing="1.5"')]
     kinds = list(KIND_NAMES.items())
@@ -763,12 +724,11 @@ def legend(W, H, levels=(0.05, 0.2, 0.5, 1, 2)):
     ly = y0 + 128
     for i, (kind, lab) in enumerate([("highway", "Cobblestone highway: bundled, between regions"), ("local", "Road: depends on, same region"),
                                      ("feeder", "Dirt path: town to its crossroads"), ("path", "Footpath: optional extension (weak dep)"),
-                                     ("sea", "Sea lane: harbor to an outside ecosystem")]):
+                                     ("sea", "Sea lane: to an outside ecosystem")]):
         cx, cy = x0 + 10 + (i % 2) * 150, ly - 6 + (i // 2) * 9
         o.append(stroke(f"M{cx},{cy} h22", kind, 2 if kind in ("highway", "sea") else 1) + text(cx + 26, cy + 1.5, lab, 4.4, anchor="start"))
     o.append(signpost(x0 + 171, ly + 12) + text(x0 + 186, ly + 13.5, "Crossroads: where a region's roads meet", 4.4, anchor="start"))
-    o.append(harbor(x0 + 21, ly + 23) + text(x0 + 36, ly + 22.5, "Harbor: where a region trades overseas", 4.4, anchor="start"))
-    ly += 30
+    ly += 20
     o.append(icon("castle", x0 + 20, ly + 21, 11, "ruins") + text(x0 + 32, ly + 18, "Ruins: no longer developed", 4.6, anchor="start"))
     o.append(icon("temple", x0 + 170, ly + 21, 11, "active") + text(x0 + 182, ly + 18, "The Temple: where it all began", 4.6, anchor="start"))
     hy = ly + 36
