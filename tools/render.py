@@ -593,33 +593,58 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
         members = [n for n in pos if pk[n]["sub"] == sname]
         if not members:
             continue
-        blobs = []
-        for n in members:
-            x, y = pos[n]; p = pk[n]; sz = TIER_SIZE[p["tier"]]
-            hw = max(label_w(p), note_w(p), sz) / 2 + 6
-            blobs.append(Polygon([(x - hw, y - sz - 8), (x + hw, y - sz - 8), (x + hw, y + TIER_FONT[p["tier"]] + 20), (x - hw, y + TIER_FONT[p["tier"]] + 20)]))
-        others = []
+        blobs, others = [], []
         for n in pos:
-            if pk[n]["sub"] != sname:
-                x, y = pos[n]; p = pk[n]; sz = TIER_SIZE[p["tier"]]
-                hw = max(label_w(p), sz) / 2 + 4
-                others.append(Polygon([(x - hw, y - sz - 4), (x + hw, y - sz - 4), (x + hw, y + TIER_FONT[p["tier"]] + 8), (x - hw, y + TIER_FONT[p["tier"]] + 8)]))
-        # hug the members: their hull, minus every other town, keeping the part around the members
-        area = unary_union(blobs).convex_hull.buffer(8).intersection(regions[sc["region"]].buffer(-3)).difference(unary_union(others))
+            x, y = pos[n]; p = pk[n]; sz = TIER_SIZE[p["tier"]]
+            hw = max(label_w(p), sz) / 2 + 4
+            box_ = Polygon([(x - hw, y - sz - 4), (x + hw, y - sz - 4), (x + hw, y + TIER_FONT[p["tier"]] + 8), (x - hw, y + TIER_FONT[p["tier"]] + 8)])
+            (blobs if p["sub"] == sname else others).append(box_)
+        # carve the subregion out of its region the way regions are carved out
+        # of the land: Voronoi cells of the region's towns (sampled over their
+        # footprints) and of its name; members' cells form the subregion, so it
+        # runs out to the coast and meets the region border wherever it should
+        reg = regions[sc["region"]]
+        sites, own = [], []
+        for n in pos:
+            if pk[n]["region"] != sc["region"]:
+                continue
+            x, y = pos[n]; p = pk[n]; sz = TIER_SIZE[p["tier"]]; hw = max(label_w(p), sz) / 2
+            for dx, dy in [(0, 0), (-hw, 4), (hw, 4), (0, -sz), (-hw / 2, 8), (hw / 2, 8)]:
+                sites.append((x + dx, y + dy)); own.append(p["sub"] == sname)
+        rx, ry = rat[sc["region"]]
+        rw = measure(cfg["regions"][sc["region"]]["label"].upper(), 13, "deco", 2.5) / 2
+        for dx in np.linspace(-rw, rw, 7):
+            for dy in (-8, 0, 6):
+                sites.append((rx + dx, ry + dy)); own.append(False)
+        vor = voronoi_diagram(MultiPoint(sites), envelope=reg.envelope.buffer(50))
+        cells = []
+        for cell in vor.geoms:
+            for i, q in enumerate(sites):
+                if own[i] and cell.contains(Point(q)):
+                    cells.append(cell); break
+        area = unary_union(cells).buffer(10, join_style=1).buffer(-10, join_style=1).intersection(reg)
         if area.geom_type == "MultiPolygon":
             area = unary_union([g for g in area.geoms if g.intersects(unary_union(blobs))])
-        area = roughen(area.buffer(6).buffer(-6), rng, amp=2.5, step=3) if not area.is_empty else area
         if area.is_empty:
             continue
-        o.append(f'<path d="{path_d(area)}" fill="{INK}" fill-opacity=".06" stroke="{INK}" stroke-width=".7" stroke-dasharray="1.2 1.6" stroke-opacity=".7"/>')
-        # label on the outline where it collides with no town: try top, bottom, then corners
+        inner = area.boundary.difference(reg.boundary.buffer(1.2))
+        o.append(f'<path d="{path_d(area)}" fill="{INK}" fill-opacity=".05" stroke="none"/>')
+        o.append(f'<path d="{path_d_lines(inner)}" fill="none" stroke="{INK}" stroke-width=".7" stroke-dasharray="1.2 1.6" stroke-opacity=".7"/>')
+        # label inside the subregion where it collides with no town: try top, bottom, then corners
         minx, miny, maxx, maxy = area.bounds
-        tw = measure(sc["label"], 8, "it") + 3
-        towns = unary_union(blobs + others)
-        cands = [((minx + maxx) / 2, miny - 2.5), ((minx + maxx) / 2, maxy + 7), (minx + tw / 2, miny - 2.5),
-                 (maxx - tw / 2, miny - 2.5), (minx + tw / 2, maxy + 7), (maxx - tw / 2, maxy + 7)]
+        tw = measure(sc["label"], 8, "it", 0.4) + 4
+        foot = []
+        for n in pos:   # town, label and note footprints
+            x, y = pos[n]; p = pk[n]; sz = TIER_SIZE[p["tier"]]; hw = max(label_w(p), note_w(p), sz) / 2 + 3
+            foot.append(Polygon([(x - hw, y - sz - 4), (x + hw, y - sz - 4), (x + hw, y + TIER_FONT[p["tier"]] + 16), (x - hw, y + TIER_FONT[p["tier"]] + 16)]))
+        for r_, (x, y) in rat.items():   # region names and their blurbs
+            hw = measure(cfg["regions"][r_]["label"].upper(), 13, "deco", 2.5) / 2 + 6
+            foot.append(Polygon([(x - hw, y - 14), (x + hw, y - 14), (x + hw, y + 16), (x - hw, y + 16)]))
+        towns = unary_union(foot + [cont.boundary.buffer(14)])
+        cands = [(x, y) for x in np.linspace(minx + tw / 2 - 20, maxx - tw / 2 + 20, 31) for y in np.linspace(miny - 4, maxy + 8, 40)]
         box = lambda c: Polygon([(c[0] - tw / 2, c[1] - 6.5), (c[0] + tw / 2, c[1] - 6.5), (c[0] + tw / 2, c[1] + 2), (c[0] - tw / 2, c[1] + 2)])
-        lx, ly = min(cands, key=lambda c: box(c).intersection(towns).area)
+        lx, ly = min(cands, key=lambda c: 3 * box(c).intersection(towns).area + 0.5 * box(c).difference(area).area
+                     + 3 * box(c).difference(reg).area + 0.01 * abs(c[1] - miny))
         sub_labels.append(text(lx, ly, sc["label"], 8, "it halo", extra='letter-spacing=".4"'))
     # keep-out zones for decoration
     keep = []
