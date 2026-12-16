@@ -26,10 +26,12 @@ TERRAIN = {  # fill, glyph
 }
 DEFAULT_REGION_AT = {"modeling": (310, 330), "solvers": (600, 330), "linalg": (900, 320),
                      "power": (830, 570), "bench": (340, 620), "frontier": (585, 640)}
-DEFAULT_KINGDOM_AT = {"jump": (75, 330), "jso": (150, 95), "gpu": (1115, 300),
-                      "classic": (1040, 95), "enzyme": (75, 560), "mpi": (1115, 560)}
+DEFAULT_KINGDOM_AT = {"jump": (66, 330), "jso": (150, 95), "gpu": (1123, 300),
+                      "classic": (1040, 95), "enzyme": (66, 560), "mpi": (1123, 560)}
 # activity heat 0..5: cold hearth to roaring fire
 HEAT = ["#9aa3a8", "#f1e08a", "#f3c04f", "#ef9433", "#e2622a", "#c02a26"]
+BOUNDS_X = lambda W: (140, W - 140)   # town anchors stay this far from the edges,
+BOUNDS_Y = lambda H: (200, H - 135)   # so the land never needs clipping
 TIER_SIZE = {1: 42, 2: 30, 3: 21, 4: 16}
 TIER_FONT = {1: 17, 2: 12.5, 3: 9, 4: 7.5}
 KIND_NAMES = {"citadel": "Capital: a core package", "castle": "Solver", "town": "Package",
@@ -38,6 +40,7 @@ KIND_NAMES = {"citadel": "Capital: a core package", "castle": "Solver", "town": 
               "tower": "Tool or research add-on"}
 
 
+STATS = {}
 FONT_FILES = {"deco": "CinzelDecorative-Bold.ttf", "sc": "IMFeENsc28P.ttf", "it": "IMFeENit28P.ttf", "": "IMFeENrm28P.ttf"}
 _fonts = {}
 
@@ -185,8 +188,8 @@ def layout(cfg, pk, g, W, H, seed=7):
         if it > 1700:  # final phase: only resolve overlaps
             F[pinned] = 0
             X += np.clip(F, -6, 6)
-            X[~pinned, 0] = np.clip(X[~pinned, 0], 170, W - 170)
-            X[~pinned, 1] = np.clip(X[~pinned, 1], 175, H - 80)
+            X[~pinned, 0] = np.clip(X[~pinned, 0], *BOUNDS_X(W))
+            X[~pinned, 1] = np.clip(X[~pinned, 1], *BOUNDS_Y(H))
             continue
         for i, j, same in E:
             v = X[j] - X[i]
@@ -196,24 +199,53 @@ def layout(cfg, pk, g, W, H, seed=7):
         F += 0.006 * (cen - X)
         F[pinned] = 0
         X += np.clip(F, -6, 6)
-        X[~pinned, 0] = np.clip(X[~pinned, 0], 170, W - 170)
-        X[~pinned, 1] = np.clip(X[~pinned, 1], 175, H - 80)
+        X[~pinned, 0] = np.clip(X[~pinned, 0], *BOUNDS_X(W))
+        X[~pinned, 1] = np.clip(X[~pinned, 1], *BOUNDS_Y(H))
     C = X + np.c_[np.zeros(len(X)), off]
     d = np.abs(C[:, None, :] - C[None, :, :])
     ov = np.clip(hw[:, None] + hw[None, :] - d[..., 0], 0, None) * np.clip(hh[:, None] + hh[None, :] - d[..., 1], 0, None)
     np.fill_diagonal(ov, 0)
-    return {n: (float(X[idx[n], 0]), float(X[idx[n], 1])) for n in names if n in pk}, rat, float(ov.sum() / 2)
+    k = len(pk)
+    obstacles = np.c_[X[k:], hh[k:] - off[k:], hh[k:] + off[k:], hw[k:]]   # x, y, top, bot, hw
+    boxes = (top, bot, hw[:k], obstacles)
+    return {n: (float(X[idx[n], 0]), float(X[idx[n], 1])) for n in names if n in pk}, rat, float(ov.sum() / 2), boxes
 
 
-def best_layout(cfg, pk, g, W, H, tries=8):
-    """Run the layout from several seeds and keep the one with least overlap."""
+def best_layout(cfg, pk, g, W, H, tries=4, iters=6000):
+    """Region/kingdom slot search, then force layout + annealing from several
+    seeds; keeps the drawing with the fewest road crossings (then least overlap)."""
+    import crossings as cx
+    sk = cx.Skeleton(pk, g)
+    rslots = {r: tuple(c.get("at") or DEFAULT_REGION_AT.get(r, (W / 2, H / 2))) for r, c in cfg["regions"].items()}
+    kslots = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
+    if cfg.get("optimize_slots", True):
+        rpos, kpos, s = cx.assign_slots(sk, pk, g, rslots, kslots,
+                                        pinned_r=[r for r, c in cfg["regions"].items() if c.get("at")],
+                                        pinned_k=[k for k, c in cfg["kingdoms"].items() if c.get("at")])
+        for r, p in rpos.items():
+            cfg["regions"][r]["at"] = list(p)
+        for k, p in kpos.items():
+            cfg["kingdoms"][k]["at"] = list(p)
+        print(f"slots: region-level crossings {s}")
+    kat = {k: tuple(c["at"]) for k, c in cfg["kingdoms"].items() if "at" in c}
+    kat = {k: kat.get(k, kslots[k]) for k in cfg["kingdoms"]}
     seeds = [cfg["layout_seed"]] if "layout_seed" in cfg else range(1, tries + 1)
-    best = min((layout(cfg, pk, g, W, H, seed) + (seed,) for seed in seeds), key=lambda r: r[2])
-    print(f"layout seed {best[3]}, overlap {best[2]:.0f} mm²")
-    return best[0], best[1]
+    best = None
+    for seed in seeds:
+        pos, rat, ov, boxes = layout(cfg, pk, g, W, H, seed)
+        X = np.array([pos[n] for n in sk.names])
+        before = sk.count(X, rat, kat)
+        if iters:
+            X, after = cx.anneal(sk, X, rat, kat, boxes, (BOUNDS_X(W), BOUNDS_Y(H)), np.random.default_rng(seed), iters)
+        else:
+            after = before
+        pos = {n: (float(X[i, 0]), float(X[i, 1])) for i, n in enumerate(sk.names)}
+        print(f"  seed {seed}: skeleton crossings {before} -> {after}")
+        if best is None or after < best[0]:
+            best = (after, pos, rat, seed)
+    print(f"layout seed {best[3]}, skeleton crossings {best[0]}")
+    return best[1], best[2]
 
-
-# ───────────────────────────── geometry ─────────────────────────────
 
 def roughen(geom, rng, amp=5.0, step=2.5):
     def ring(coords):
@@ -248,6 +280,21 @@ def path_d(geom):
     return " ".join(out)
 
 
+def ellipse(cx, cy, rx, ry):
+    from shapely import affinity
+    return affinity.scale(Point(cx, cy).buffer(1, 64), rx, ry)
+
+
+def furniture_shapes(cfg, W, H):
+    """Rounded keep-out shapes for everything drawn on the sea."""
+    tw = max(measure(cfg["title"], 25, "deco") + 80, 300) / 2
+    kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
+    return ([Point(p).buffer(55) for p in kat.values()]
+            + [ellipse(W - 182, H - 136, 245, 180),          # legend
+               Point(80, H - 95).buffer(70),                 # compass
+               ellipse(W / 2, 78, tw + 45, 82)])             # title
+
+
 def land(cfg, pk, pos, rat, W, H, rng):
     blobs, pts, lab = [], [], []
     for n, (x, y) in pos.items():
@@ -261,16 +308,15 @@ def land(cfg, pk, pos, rat, W, H, rng):
         for a in np.linspace(0, 2 * np.pi, 8, endpoint=False):
             pts.append((x + 60 * math.cos(a), y + 60 * math.sin(a))); lab.append(r)
     cont = unary_union(blobs).buffer(30).buffer(-25)
-    cont = roughen(cont, rng, amp=9, step=3)
     frame = Polygon([(25, 25), (W - 25, 25), (W - 25, H - 25), (25, H - 25)])
-    cont = cont.intersection(frame.buffer(-20))
-    kat = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
-    tw = max(measure(cfg["title"], 25, "deco") + 80, 300) / 2
-    furniture = [Point(p).buffer(48) for p in kat.values()]
-    furniture += [Polygon([(W - 345, H - 269), (W - 20, H - 269), (W - 20, H - 20), (W - 345, H - 20)]).buffer(10),  # legend
-                  Point(80, H - 95).buffer(55),  # compass
-                  Polygon([(W / 2 - tw, 20), (W / 2 + tw, 20), (W / 2 + tw, 140), (W / 2 - tw, 140)]).buffer(8)]  # title
-    cont = cont.difference(unary_union(furniture))
+    # carve rounded bays around the poster furniture *before* roughening, so the
+    # coast curves around them instead of being cut straight
+    cont = cont.difference(unary_union(furniture_shapes(cfg, W, H)))
+    cont = cont.intersection(frame.buffer(-70).buffer(40))   # rounded safety margin, rarely touched
+    cont = max(getattr(cont, "geoms", [cont]), key=lambda g: g.area) if cont.geom_type == "MultiPolygon" else cont
+    cont = cont.buffer(12).buffer(-12)
+    cont = roughen(cont, rng, amp=9, step=3)
+    cont = cont.intersection(frame.buffer(-4))
     cont = max(getattr(cont, "geoms", [cont]), key=lambda g: g.area) if cont.geom_type == "MultiPolygon" else cont
     vor = voronoi_diagram(MultiPoint(pts), envelope=frame.buffer(200))
     cells = {r: [] for r in rat}
@@ -580,9 +626,17 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
         # the destination is written out at sea, by the departing ship
         lines = wrap("To the " + c["label"].removeprefix("The "), 24)
         ly = sy + 9 if sy > y else sy - 14 - 7.5 * len(lines)
-        for i, ln in enumerate(lines):
-            o.append(text(sx, ly + i * 7.5, ln, 7, "sc halo"))
-        o.append(text(sx, ly - 1 + len(lines) * 7.5, ", ".join(c["match"][:3]) + ("…" if len(c["match"]) > 3 else ""), 4.6, "it halo"))
+        sub = ", ".join(c["match"][:3]) + ("…" if len(c["match"]) > 3 else "")
+        if sx < 150 or sx > W - 150:
+            # on the side edges, write the destination along the border so it stays at sea
+            rot, tx = (-90, 40) if sx < W / 2 else (90, W - 40)
+            o.append(f'<g transform="translate({tx:.1f},{sy:.1f}) rotate({rot})">'
+                     + text(0, 0, "To the " + c["label"].removeprefix("The "), 7, "sc halo")
+                     + text(0, 6, sub, 4.6, "it halo") + "</g>")
+        else:
+            for i, ln in enumerate(lines):
+                o.append(text(sx, ly + i * 7.5, ln, 7, "sc halo"))
+            o.append(text(sx, ly - 1 + len(lines) * 7.5, sub, 4.6, "it halo"))
     for r, (x, y) in hubs.items():
         o.append(signpost(x, y, 20))
     # settlements
@@ -748,19 +802,23 @@ def draw_roads(pk, g, pos, hubs, kat, rng, kh=None, regions=None):
     layers = {"sea": [], "highway": [], "feeder": [], "local": [], "path": []}
     lines = {"highway": [], "feeder": [], "local": [], "path": [], "sea": []}
     for (kind, a, b), n in sorted(seg.items()):
-        layers[kind].append(stroke(curve(where(a), where(b), rng, .12 if kind != "feeder" else .05, lines[kind]), kind, n))
+        layers[kind].append(stroke(curve(where(a), where(b), rng, .06 if kind != "feeder" else .03, lines[kind]), kind, n))
     for a, b, w in local:
         k = "path" if w else "local"
-        layers[k].append(stroke(curve(pos[a], pos[b], rng, .15, lines[k]), k))
+        layers[k].append(stroke(curve(pos[a], pos[b], rng, .07, lines[k]), k))
     # where two land roads still cross, put a small junction so it reads as a crossroads
     nodes = [Point(p) for p in list(pos.values()) + list(hubs.values()) + list((kh or {}).values()) + list(gates.values())]
     land_lines = lines["highway"] + lines["feeder"] + lines["local"]
     junctions = []
+    STATS["crossings"] = 0
     for i, l1 in enumerate(land_lines):
         for l2 in land_lines[i + 1:]:
             x = l1.intersection(l2)
             for pt in getattr(x, "geoms", [x]):
-                if pt.geom_type != "Point" or any(pt.distance(nd) < 18 for nd in nodes):
+                if pt.geom_type != "Point" or any(pt.distance(nd) < 9 for nd in nodes):
+                    continue
+                STATS["crossings"] += 1
+                if any(pt.distance(nd) < 18 for nd in nodes):
                     continue
                 if all(pt.distance(j) > 14 for j in junctions):
                     junctions.append(pt)
@@ -896,12 +954,16 @@ def main():
     ap.add_argument("--out", default="build")
     ap.add_argument("--png-dpi", type=float, default=40)
     ap.add_argument("--no-pdf", action="store_true")
+    ap.add_argument("--no-slots", action="store_true", help="keep the default region and kingdom slots")
+    ap.add_argument("--iters", type=int, default=12000, help="annealing iterations per seed (0 = off)")
     a = ap.parse_args()
     cfg, pk, g, _ = load(a.config, a.inventory)
     W, H = SIZES[cfg.get("poster", {}).get("size", "A0")]
     if cfg.get("poster", {}).get("orientation") == "portrait":
         W, H = H, W
-    pos, rat = best_layout(cfg, pk, g, W, H)
+    if a.no_slots:
+        cfg["optimize_slots"] = False
+    pos, rat = best_layout(cfg, pk, g, W, H, tries=8 if not a.iters else 4, iters=a.iters)
     out = Path(a.out); out.mkdir(exist_ok=True)
     json.dump({"packages": pos, "regions": rat}, open(out / "layout.json", "w"), indent=1)
     svg = render(cfg, pk, g, pos, rat, W, H)
@@ -911,7 +973,7 @@ def main():
     if not a.no_pdf:
         cairosvg.svg2pdf(bytestring=svg.encode(), write_to=str(out / "map.pdf"))
         add_links(out / "map.pdf", pk, pos, H)
-    print(f"{len(pk)} packages, {g.number_of_edges()} roads -> {out}/map.svg")
+    print(f"{len(pk)} packages, {g.number_of_edges()} roads, {STATS.get('crossings')} road crossings drawn -> {out}/map.svg")
 
 
 if __name__ == "__main__":

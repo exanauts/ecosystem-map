@@ -23,8 +23,11 @@ cp fonts/*.ttf ~/.fonts/ && fc-cache -f   # once
 python tools/render.py     # A0 poster in build/
 ```
 
-The layout is a deterministic force simulation seeded from the region
-positions. To fix a town or region in place, give it `at: [x, y]` (millimetres
+The layout minimizes road crossings in two levels (`tools/crossings.py`): an
+exact search over which slot each region and outside ecosystem gets, then
+simulated annealing over town positions (crossings, label overlap, territory,
+road length) from a few force-layout seeds. `--iters 0 --no-slots` skips it.
+The render prints how many road crossings were drawn. To fix a town or region in place, give it `at: [x, y]` (millimetres
 from the top-left corner) in `ecosystem.yaml`; `build/layout.json` has the
 current positions to copy from.
 
