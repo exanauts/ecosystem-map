@@ -1,254 +1,265 @@
-"""Road-crossing minimization for the map layout.
+"""Layout optimization for the map: few road crossings, no road through a town.
 
-The rendered roads depend on land geometry (crossroads, gates, harbors) that is
-too slow to rebuild inside an optimizer, so we optimize a skeleton of them:
+The drawn roads are routed over the finished land (tools/roads.py), which is
+too slow to redo inside an optimizer, so the layout is scored on their
+straight-line skeleton: one segment per road, from a town to the town,
+crossroads or landmark it leads to.
 
-  * crossroads = centroid of the towns that use it (as the renderer places it,
-    before its small nudge to a free spot);
-  * feeders    = town -> its region's crossroads;
-  * local road = town -> town in the same region;
-  * highway    = crossroads -> crossroads, one per region pair with traffic;
-  * harbor road= crossroads -> a point 70 % of the way to the kingdom.
+  * a crossing is a proper intersection of two segments that share no end;
+  * a road runs through a town when its segment cuts the footprint (icon,
+    label and note) of a town at neither end.
 
-Crossings are proper intersections of two skeleton segments that share no
-endpoint. Two levels:
-
-  1. assign_slots: exact search over which region anchor slot each region gets
-     and which sea slot each kingdom gets, minimizing weighted crossings of the
-     region-level graph (straight lines between anchors).
-  2. anneal: simulated annealing over town positions (swaps within a region and
-     Gaussian moves), minimizing crossings + label overlap + region cohesion +
-     road length.
+`arrange` anneals many layouts side by side in one numpy batch. The renderer
+uses it twice: on every assignment of regions to anchor slots, since that
+decides most crossings and no cheap proxy predicts it, and then on the best
+few assignments from several starts each.
 """
 import itertools, math
 
 import numpy as np
 
+# what each blemish of a layout costs, in crossings
+SWAP = .3   # share of moves that swap two towns
+COST = dict(cross=2.0, length=.002, fork=.4, through=1.0, radius=.01, region=.02, sub=1.0, overlap=.03, obstacle=.15)
+
 
 # ───────────────────────── geometry ─────────────────────────
-
-def crossings(P, Q, ids_p, ids_q):
-    """Number of proper intersections among segments P[i]-Q[i] (arrays n×2);
-    segments sharing an endpoint id never count."""
-    n = len(P)
-    if n < 2:
-        return 0
-    def orient(a, b, c):
-        return np.sign((b[..., 0] - a[..., 0]) * (c[..., 1] - a[..., 1]) - (b[..., 1] - a[..., 1]) * (c[..., 0] - a[..., 0]))
-    A, B = P[:, None, :], Q[:, None, :]
-    C, D = P[None, :, :], Q[None, :, :]
-    o1, o2 = orient(A, B, C), orient(A, B, D)
-    o3, o4 = orient(C, D, A), orient(C, D, B)
-    hit = (o1 * o2 < 0) & (o3 * o4 < 0)
-    ip, iq = np.asarray(ids_p), np.asarray(ids_q)
-    share = (ip[:, None] == ip[None, :]) | (ip[:, None] == iq[None, :]) | (iq[:, None] == ip[None, :]) | (iq[:, None] == iq[None, :])
-    hit &= ~share
-    return int(np.triu(hit, 1).sum())
-
 
 # ───────────────────────── skeleton ─────────────────────────
 
 class Skeleton:
-    """Precomputed edge lists so evaluating a layout is a few numpy calls."""
+    """Precomputed edge lists so evaluating a layout is a few numpy calls.
+
+    Points are the towns (sorted by name), then the crossroads, then the
+    landmarks reached by road; the first two groups move, landmarks are fixed."""
 
     def __init__(self, pk, g):
         self.names = sorted(pk)
-        self.idx = {n: i for i, n in enumerate(self.names)}
+        self.cross = sorted(n for n in g if n.startswith("X:"))
+        self.kings = sorted({b[2:] for _, b in g.edges() if b.startswith("K:")})
+        self.idx = {n: i for i, n in enumerate(self.names + self.cross + ["K:" + k for k in self.kings])}
+        self.n, self.m = len(self.names), len(self.names) + len(self.cross)
         self.region = [pk[n]["region"] for n in self.names]
         subs = {}
         for i, n in enumerate(self.names):
             if pk[n].get("sub"):
                 subs.setdefault(pk[n]["sub"], []).append(i)
         self.subs = [np.array(v) for v in subs.values() if len(v) > 1]
-        self.sub_others = [np.array([i for i in range(len(self.names)) if self.region[i] == self.region[m[0]] and i not in set(m)], int)
+        self.sub_others = [np.array([i for i in range(self.n) if self.region[i] == self.region[m[0]] and i not in set(m)], int)
                            for m in self.subs]
         self.regions = sorted(set(self.region))
-        self.local, self.cross_users = [], {r: set() for r in self.regions}
-        self.pairs, self.kpairs = set(), set()
-        for a, b in g.edges():
-            ia, ra = self.idx[a], pk[a]["region"]
-            if b.startswith("K:"):
-                self.cross_users[ra].add(ia)
-                self.kpairs.add((ra, b[2:]))
-            elif pk[b]["region"] == ra:
-                self.local.append((ia, self.idx[b]))
-            else:
-                ib, rb = self.idx[b], pk[b]["region"]
-                self.cross_users[ra].add(ia); self.cross_users[rb].add(ib)
-                self.pairs.add(tuple(sorted((ra, rb))))
-        self.users = {r: sorted(u) for r, u in self.cross_users.items() if u}
-        self.pairs, self.kpairs = sorted(self.pairs), sorted(self.kpairs)   # deterministic order
-
-    def segments(self, X, rat, kat):
-        """Skeleton segments for town positions X (n×2)."""
-        hubs = {r: X[u].mean(0) for r, u in self.users.items()}
-        for r in self.regions:
-            hubs.setdefault(r, np.array(rat[r], float))
-        P, Q, ip, iq = [], [], [], []
-        for r, u in self.users.items():               # feeders
-            for i in u:
-                P.append(X[i]); Q.append(hubs[r]); ip.append(i); iq.append("H" + r)
-        for i, j in self.local:                       # local roads
-            P.append(X[i]); Q.append(X[j]); ip.append(i); iq.append(j)
-        for ra, rb in self.pairs:                     # highways
-            P.append(hubs[ra]); Q.append(hubs[rb]); ip.append("H" + ra); iq.append("H" + rb)
-        for r, k in self.kpairs:                      # roads to the harbors
-            h = hubs[r]; t = np.array(kat[k], float)
-            P.append(h); Q.append(h + .7 * (t - h)); ip.append("H" + r); iq.append("K" + k)
-        ids = {v: n for n, v in enumerate(sorted({str(x) for x in ip + iq}))}
-        return np.array(P), np.array(Q), [ids[str(x)] for x in ip], [ids[str(x)] for x in iq]
-
-    def count(self, X, rat, kat):
-        return crossings(*self.segments(X, rat, kat))
+        weak = g.graph.get("weak", set())
+        edges = sorted((self.idx[a], self.idx[b], (a, b) in weak) for a, b in g.edges())
+        self.a = np.array([e[0] for e in edges], int)
+        self.b = np.array([e[1] for e in edges], int)
+        self.w = np.array([.5 if e[2] else 1. for e in edges])   # a footpath weighs half a road
+        ids = np.stack([self.a, self.b], 1)
+        self.share = (ids[:, None, :, None] == ids[None, :, None, :]).any((2, 3))   # pairs with a common end
+        # what a crossing weighs: a footpath is a thin dotted line, crossing one is less of a blot
+        self.xw = (self.w[:, None] * self.w[None, :] * ~self.share).astype(np.float32)
+        # roads at one town that would run on top of each other: two roads out of it, or one in and one
+        # out (roads into it merge, that is fine). At a crossroads in and out must be on opposite sides.
+        # Rows of (town, far end of one road, far end of the other, largest cosine of the angle allowed).
+        fork = []
+        for v in range(self.m):
+            inc = [(e, self.b[e] == v) for e in np.where((self.a == v) | (self.b == v))[0]]
+            for i, (e1, in1) in enumerate(inc):
+                for e2, in2 in inc[i + 1:]:
+                    if not (in1 and in2):
+                        far = lambda e: self.a[e] if self.b[e] == v else self.b[e]
+                        fork.append((v, far(e1), far(e2), .1 if v >= self.n and in1 != in2 else .77))
+        self.fork = np.array(fork).reshape(-1, 4)
+        self.neigh = [np.array(sorted({self.idx[x] for x in list(g.successors(c)) + list(g.predecessors(c))}), int) for c in self.cross]
 
 
-# ───────────────────────── level 1: slots ─────────────────────────
+# ───────────────────────── annealing ─────────────────────────
 
-def assign_slots(sk, pk, g, region_slots, kingdom_slots, pinned_r=(), pinned_k=()):
-    """Exact search: which slot each region and kingdom gets, minimizing crossings
-    of the region graph drawn with straight lines (weighted by traffic)."""
-    w = {}
-    for a, b in g.edges():
-        ra = pk[a]["region"]
-        key = ("K", ra, b[2:]) if b.startswith("K:") else (("R",) + tuple(sorted((ra, pk[b]["region"]))))
-        if key[0] == "R" and key[1] == key[2]:
-            continue
-        w[key] = w.get(key, 0) + 1
-    edges = list(w.items())
-    regs = [r for r in sk.regions if r not in pinned_r]
-    kings = sorted({k for (t, _, k) in w if t == "K"} - set(pinned_k))
-    edges.sort()
+def arrange(sk, anchors, kat, boxes, bounds, rng, iters, fixed=None, start=None, T0=2.0, T1=0.04, size=(1.0, 1.0)):
+    """Anneal many layouts at once (one numpy batch), moving one point at a
+    time and re-scoring only what that point touches. A layout costs its road
+    crossings, plus roads passing through a foreign town's footprint, footprints
+    overlapping, towns straying from their region or subregion, and road length.
 
-    def score(rpos, kpos):
-        P, Q, ip, iq, ww = [], [], [], [], []
-        for (t, a, b), c in edges:
-            P.append(rpos[a]); Q.append(rpos[b] if t == "R" else kpos[b])
-            ip.append("R" + a); iq.append(("R" if t == "R" else "K") + b); ww.append(c)
-        P, Q = np.array(P, float), np.array(Q, float)
-        # weighted: a crossing of two bundles counts as w1*w2 road crossings
-        n = len(P)
-        tot = 0
-        for i in range(n):
-            for j in range(i + 1, n):
-                if len({ip[i], iq[i], ip[j], iq[j]}) < 4:
-                    continue
-                if crossings(P[[i, j]], Q[[i, j]], [0, 1], [2, 3]):
-                    tot += ww[i] * ww[j]
-        return tot
+    Real footprints fill most of a region, and annealing them at full size
+    jams before the roads untangle. So footprints start small and grow:
+    `size` is their scale at the start and from 70% of the run on.
 
-    free_r = [s for r, s in region_slots.items() if r not in pinned_r]
-    base_r = {r: region_slots[r] for r in pinned_r}
-    free_k = [s for k, s in kingdom_slots.items() if k not in pinned_k]
-    base_k = {k: kingdom_slots[k] for k in kingdom_slots if k not in kings}
-    best = None
-    kpos0 = dict(kingdom_slots)
-    for perm in itertools.permutations(free_r, len(regs)):
-        rpos = dict(base_r, **dict(zip(regs, perm)))
-        s = score(rpos, kpos0)
-        if best is None or s < best[0]:
-            best = (s, rpos)
-    rpos = best[1]
-    bestk = None
-    for perm in itertools.permutations(free_k, len(kings)):
-        kpos = dict(base_k, **dict(zip(kings, perm)))
-        s = score(rpos, kpos)
-        if bestk is None or s < bestk[0]:
-            bestk = (s, kpos)
-    return rpos, bestk[1], bestk[0]
-
-
-# ───────────────────────── level 2: annealing ─────────────────────────
-
-def anneal(sk, X, rat, kat, boxes, bounds, rng, iters=6000, w_cross=40.0, w_over=1.0, w_coh=0.002, w_len=0.002):
-    """Simulated annealing over town positions.
-
-    boxes: (top, bot, hw) arrays per town for the label footprint, plus fixed
-    obstacles given as extra rows with pinned positions (rows >= len(sk.names)).
-    """
-    n = len(sk.names)
-    top, bot, hw, obstacles = boxes
-    cen = np.array([rat[r] for r in sk.region], float)
-    anchors = np.array([rat[r] for r in sk.regions], float)
-    own = np.array([sk.regions.index(r) for r in sk.region])
+    anchors: (B, regions, 2), one arrangement of the regions per layout;
+    kat: (B, landmarks, 2); boxes: (top, bot, hw) per moving point and fixed
+    obstacle rows (x, y, top, bot, hw), shared or one set per layout;
+    fixed: {point index: (x, y)}.
+    Returns the points (B, m, 2) and each layout's cost and crossings."""
+    n, m, B = sk.n, sk.m, len(anchors)
+    f32 = lambda a: np.asarray(a, np.float32)
+    top, bot, hw0, obstacles = map(f32, boxes)
+    anchors, kat = f32(anchors), f32(kat)
+    off, hh0 = (bot - top) / 2, (top + bot) / 2
     (xmin, xmax), (ymin, ymax) = bounds
+    reg = np.array([sk.regions.index(r) for r in sk.region])
+    cen = anchors[:, reg]                                               # B,n,2
+    area = 4 * hw0[:n] * hh0[:n]
+    room = lambda ids: math.sqrt(1.7 * area[ids].sum() / math.pi) + 8   # radius of a disc that holds these footprints loosely
+    rrad = f32([room(reg == r) for r in range(len(sk.regions))])        # per region
+    rad = rrad[reg]
+    Y = f32(np.concatenate([cen + rng.normal(0, 35, (B, n, 2)), np.zeros((B, m - n, 2)), kat], 1))
+    for i, nb in enumerate(sk.neigh):
+        Y[:, n + i] = Y[:, nb[nb < n]].mean(1)
+    if start is not None:
+        Y[:, :m] = start
+    for i, p in (fixed or {}).items():
+        Y[:, i] = p
+    inc = [np.where((sk.a == i) | (sk.b == i))[0] for i in range(m)]
+    ends = [(np.arange(n)[None, :] == sk.a[es][:, None]) | (np.arange(n)[None, :] == sk.b[es][:, None]) for es in inc]
+    rest = [np.setdiff1d(np.arange(len(sk.a)), es) for es in inc]
+    sub_of = {i: k for k, mem in enumerate(sk.subs) for i in mem}
+    sub_reg = [reg[mem[0]] for mem in sk.subs]
+    sub_rad = [room(mem) for mem in sk.subs]
+    sq, w = hh0[:n] / hw0[:n], f32(sk.w)
+    obstacles = obstacles.reshape(-1, obstacles.shape[-2], 5)           # per layout, or shared
+    ox_, oy_, ot_, ob_, oh_ = (obstacles[..., j] for j in range(5))
+    oc, ohh = oy_ + (ob_ - ot_) / 2, (ot_ + ob_) / 2
+    hw, hh = hw0, hh0
 
-    def overlap(X):
-        Y = np.vstack([X, obstacles[:, :2]]) if len(obstacles) else X
-        T = np.concatenate([top, obstacles[:, 2]]) if len(obstacles) else top
-        Bt = np.concatenate([bot, obstacles[:, 3]]) if len(obstacles) else bot
-        H = np.concatenate([hw, obstacles[:, 4]]) if len(obstacles) else hw
-        x0, x1, y0, y1 = Y[:, 0] - H, Y[:, 0] + H, Y[:, 1] - T, Y[:, 1] + Bt
-        ox = np.clip(np.minimum(x1[:, None], x1[None, :]) - np.maximum(x0[:, None], x0[None, :]), 0, None)
-        oy = np.clip(np.minimum(y1[:, None], y1[None, :]) - np.maximum(y0[:, None], y0[None, :]), 0, None)
-        a = ox * oy
-        np.fill_diagonal(a, 0)
-        a[n:, n:] = 0
-        a[:n, n:] *= 5; a[n:, :n] *= 5   # covering a region name or the legend is worse
-        return a.sum() / 2
+    def seg_dist(px, py, ax, ay, bx, by):
+        """Distance from points p to segments a-b (broadcast, by component)."""
+        dx, dy = bx - ax, by - ay
+        t = np.clip(((px - ax) * dx + (py - ay) * dy) / np.maximum(dx * dx + dy * dy, 1e-9), 0, 1)
+        return np.hypot(ax + t * dx - px, ay + t * dy - py)
 
-    def length(X):
-        P, Q, _, _ = sk.segments(X, rat, kat)
-        return np.linalg.norm(P - Q, axis=1).sum()
+    def hits(es):
+        """Proper intersections of the roads es with every road: (B, k, E)."""
+        ax, ay, bx, by = Y[:, sk.a[es], 0, None], Y[:, sk.a[es], 1, None], Y[:, sk.b[es], 0, None], Y[:, sk.b[es], 1, None]
+        cx_, cy_, dx_, dy_ = Y[:, None, sk.a, 0], Y[:, None, sk.a, 1], Y[:, None, sk.b, 0], Y[:, None, sk.b, 1]
+        ux, uy, vx, vy = bx - ax, by - ay, dx_ - cx_, dy_ - cy_
+        h = (ux * (cy_ - ay) - uy * (cx_ - ax)) * (ux * (dy_ - ay) - uy * (dx_ - ax)) < 0
+        h &= (vx * (ay - cy_) - vy * (ax - cx_)) * (vx * (by - cy_) - vy * (bx - cx_)) < 0
+        return h * sk.xw[es]
 
-    def cost(X):
-        c = sk.count(X, rat, kat)
-        d = np.linalg.norm(X - cen, axis=1)
-        # a town must stay nearer its own region's anchor than any other's, or it
-        # would end up drawn inside the neighbouring territory
-        da = np.linalg.norm(X[:, None, :] - anchors[None, :, :], axis=2)
-        da[np.arange(len(X)), own] = np.inf
-        trespass = np.clip(d - da.min(1) + 25, 0, None)
-        # subregion members stay together
-        sub = sum((np.clip(np.linalg.norm(X[m] - X[m].mean(0), axis=1) - 30, 0, None) ** 2).sum() for m in sk.subs)
-        # and no other town of their region sits among them, or the subregion splits in two
-        for m, others in zip(sk.subs, sk.sub_others):
-            c0 = X[m].mean(0)
-            reach = np.linalg.norm(X[m] - c0, axis=1).max() + 18
-            sub += 4 * (np.clip(reach - np.linalg.norm(X[others] - c0, axis=1), 0, None) ** 2).sum()
-            # and the subregion lies on the outer side of its region, so it can
-            # reach the coast or a border instead of being walled in: no other
-            # town of the region lies beyond it, seen from the region's anchor
-            if len(others):
-                a0 = cen[m[0]]
-                u = c0 - a0; L = np.linalg.norm(u)
-                if L > 1e-6:
-                    u /= L
-                    depth = (X[m] - a0) @ u
-                    lat = np.abs((X[others] - a0) @ np.array([-u[1], u[0]]) - (c0 - a0) @ np.array([-u[1], u[0]]))
-                    beyond = (X[others] - a0) @ u - depth.min() + 10
-                    sub += 2 * (np.clip(beyond, 0, None) ** 2 * (lat < reach + 20)).sum()
-        return (w_cross * c + w_over * overlap(X) + w_coh * (np.clip(d - 100, 0, None) ** 2).sum() + 0.5 * sub
-                + 0.2 * (trespass ** 2).sum() + w_len * length(X)), c
+    fv, f1, f2 = (sk.fork[:, j].astype(int) for j in range(3))
+    fc = f32(sk.fork[:, 3])
+    fork_of = [np.where((fv == i) | (f1 == i) | (f2 == i))[0] for i in range(m)]
 
-    cur, cur_c = cost(X)
-    best, best_X, best_c = cur, X.copy(), cur_c
-    by_region = {}
-    for i, r in enumerate(sk.region):
-        by_region.setdefault(r, []).append(i)
-    T0 = 40.0
+    def beyond(k, ids):
+        """Subregion k must lie on the outer side of its region, so it can reach
+        the coast or a border: how far the towns ids (others of the region) lie
+        beyond it, seen from the region's anchor."""
+        mem = sk.subs[k]
+        a0 = anchors[:, sub_reg[k]]
+        c0 = Y[:, mem].mean(1)
+        u = c0 - a0
+        u = u / np.maximum(np.hypot(u[:, 0], u[:, 1]), 1e-6)[:, None]                                    # B,2
+        depth = ((Y[:, mem] - a0[:, None]) * u[:, None]).sum(2).min(1)
+        reach = np.hypot(Y[:, mem, 0] - c0[:, None, 0], Y[:, mem, 1] - c0[:, None, 1]).max(1)
+        o = Y[:, ids] - a0[:, None]
+        lat = np.abs(o[..., 0] * -u[:, None, 1] + o[..., 1] * u[:, None, 0] - ((c0 - a0) * np.stack([-u[:, 1], u[:, 0]], 1)).sum(1)[:, None])
+        return (np.clip((o * u[:, None]).sum(2) - depth[:, None] + 10, 0, None) ** 2 * (lat < reach[:, None] + 20)).sum(1)
+
+    def local(i):
+        """Every cost term that moving point i changes: (cost, crossings)."""
+        es = inc[i]
+        x = COST["cross"] * hits(es).sum((1, 2))
+        ax, ay, bx, by = Y[:, sk.a[es], 0], Y[:, sk.a[es], 1], Y[:, sk.b[es], 0], Y[:, sk.b[es], 1]      # B,k
+        c = x + COST["length"] * (np.hypot(ax - bx, ay - by) * w[es]).sum(1)
+        k = fork_of[i]   # roads out of one town too close in direction to tell apart
+        ux, uy, vx, vy = Y[:, f1[k], 0] - Y[:, fv[k], 0], Y[:, f1[k], 1] - Y[:, fv[k], 1], Y[:, f2[k], 0] - Y[:, fv[k], 0], Y[:, f2[k], 1] - Y[:, fv[k], 1]
+        cos = (ux * vx + uy * vy) / np.maximum(np.hypot(ux, uy) * np.hypot(vx, vy), 1e-6)
+        c += COST["fork"] * (np.clip((cos - fc[k]) / (1 - fc[k]), 0, None) ** 2).sum(1)
+        # the roads of i through other towns' footprints: squash each footprint to a circle of radius hh
+        mx, my = Y[:, None, :n, 0] * sq, Y[:, None, :n, 1] + off[:n]                                     # B,1,n
+        d = seg_dist(mx, my, ax[:, :, None] * sq, ay[:, :, None], bx[:, :, None] * sq, by[:, :, None])   # B,k,n
+        c += COST["through"] * (np.clip(1 - d / hh[:n], 0, None) * ~ends[i]).sum((1, 2))
+        X_, Y_ = Y[:, i, 0], Y[:, i, 1] + off[i]
+        if i < n:   # and the other roads through the footprint of i
+            r = rest[i]
+            d = seg_dist((X_ * sq[i])[:, None], Y_[:, None], Y[:, sk.a[r], 0] * sq[i], Y[:, sk.a[r], 1], Y[:, sk.b[r], 0] * sq[i], Y[:, sk.b[r], 1])
+            c += COST["through"] * np.clip(1 - d / hh[i], 0, None).sum(1)
+            # in its region: around the anchor, and nearer to it than to any other, allowing for the regions' sizes
+            own = np.hypot(Y[:, i, 0] - cen[:, i, 0], Y[:, i, 1] - cen[:, i, 1])
+            c += COST["radius"] * np.clip(own - rad[i], 0, None) ** 2
+            da = np.hypot(Y[:, i, None, 0] - anchors[..., 0], Y[:, i, None, 1] - anchors[..., 1]) - rrad
+            da[:, reg[i]] = 1e9
+            c += COST["region"] * np.clip(own - rad[i] - da.min(1) + 25, 0, None) ** 2
+            for k, mem in enumerate(sk.subs):                           # subregions hold together, others keep out
+                if sub_of.get(i) == k:
+                    c0 = Y[:, mem].mean(1)
+                    dm = np.hypot(Y[:, mem, 0] - c0[:, None, 0], Y[:, mem, 1] - c0[:, None, 1])
+                    do = np.hypot(Y[:, sk.sub_others[k], 0] - c0[:, None, 0], Y[:, sk.sub_others[k], 1] - c0[:, None, 1])
+                    c += COST["sub"] * .0125 * (np.clip(dm - sub_rad[k], 0, None) ** 2).sum(1)
+                    c += COST["sub"] * .05 * (np.clip(dm.max(1)[:, None] + 18 - do, 0, None) ** 2).sum(1)
+                    c += COST["sub"] * .025 * beyond(k, sk.sub_others[k])
+                    # ... which needs it well off the middle of the region, or "outer side" means nothing
+                    a0 = anchors[:, sub_reg[k]]
+                    c += COST["sub"] * .0125 * len(mem) * np.clip(.55 * rrad[sub_reg[k]] - np.hypot(c0[:, 0] - a0[:, 0], c0[:, 1] - a0[:, 1]), 0, None) ** 2
+                elif reg[i] == sub_reg[k]:
+                    c0 = Y[:, mem].mean(1)
+                    reach = np.hypot(Y[:, mem, 0] - c0[:, None, 0], Y[:, mem, 1] - c0[:, None, 1]).max(1)
+                    c += COST["sub"] * .05 * np.clip(reach + 18 - np.hypot(Y[:, i, 0] - c0[:, 0], Y[:, i, 1] - c0[:, 1]), 0, None) ** 2
+                    c += COST["sub"] * .025 * beyond(k, [i])
+        # footprints apart, and off the region names and poster furniture
+        ox = hw[i] + hw[None, :] - np.abs(X_[:, None] - Y[:, :m, 0])
+        oy = hh[i] + hh[None, :] - np.abs(Y_[:, None] - (Y[:, :m, 1] + off))
+        ov = np.clip(np.minimum(ox, oy), 0, None)
+        ov[:, i] = 0
+        c += COST["overlap"] * (ov ** 2).sum(1)
+        ov = np.clip(np.minimum(hw[i] + oh_ - np.abs(X_[:, None] - ox_), hh[i] + ohh - np.abs(Y_[:, None] - oc)), 0, None)
+        c += COST["obstacle"] * (ov ** 2).sum(1)
+        return c, x
+
+    def total():
+        cross = (hits(np.arange(len(sk.a))) > 0).sum((1, 2)) // 2
+        cost = COST["cross"] * hits(np.arange(len(sk.a))).sum((1, 2)) / 2
+        for i in range(m):   # every other term is seen from both of its ends
+            c, x = local(i)
+            cost += (c - x) / 2
+        return cost, cross
+
+    free = [i for i in range(m) if i not in (fixed or {})]
+    mates = [np.array([j for j in free if j < n and j != i and reg[j] == reg[i]], int) if i < n else [] for i in range(m)]
     for it in range(iters):
-        T = T0 * (1 - it / iters) + 0.05
-        Y = X.copy()
-        if rng.random() < 0.3:
-            r = sk.region[rng.integers(n)]
-            ids = by_region[r]
-            if len(ids) < 2:
-                continue
-            i, j = rng.choice(ids, 2, replace=False)
-            Y[[i, j]] = Y[[j, i]]
-        else:
-            i = rng.integers(n)
-            Y[i] += rng.normal(0, 4 + 20 * (1 - it / iters), 2)
-            Y[i, 0] = np.clip(Y[i, 0], xmin, xmax); Y[i, 1] = np.clip(Y[i, 1], ymin, ymax)
-        new, new_c = cost(Y)
-        if new < cur or rng.random() < math.exp((cur - new) / T):
-            X, cur, cur_c = Y, new, new_c
-            if cur < best:
-                best, best_X, best_c = cur, X.copy(), cur_c
-    return best_X, best_c
+        f = it / iters
+        Tb = np.full(B, T0 * (T1 / T0) ** f)
+        grow = size[0] + (size[1] - size[0]) * min(f / .7, 1)
+        hw, hh = hw0 * grow, hh0 * grow
+        i = free[rng.integers(len(free))]
+        if i < n and len(mates[i]) and rng.random() < SWAP:
+            # two towns of a region change places: the one move that untangles roads in a full region,
+            # where a town cannot leave its spot because every other spot is taken
+            j = mates[i][rng.integers(len(mates[i]))]
+            oi, oj = Y[:, i].copy(), Y[:, j].copy()
+            c0 = local(i)[0] + local(j)[0]
+            Y[:, i], Y[:, j] = oj, oi
+            c1 = local(i)[0] + local(j)[0]
+            back = ~((c1 < c0) | (rng.random(B) < np.exp(np.minimum((c0 - c1) / Tb, 0))))
+            Y[back, i], Y[back, j] = oi[back], oj[back]
+            continue
+        old = Y[:, i].copy()
+        c0, _ = local(i)
+        step = old + f32(rng.normal(0, 1, (B, 2)) * (3 + 14 * np.minimum(Tb, 2))[:, None])
+        if i < n:   # now and then, anywhere in the region
+            jump = rng.random(B) < .15
+            step[jump] = (cen[:, i] + f32(rng.normal(0, .45 * rad[i], (B, 2))))[jump]
+        step[:, 0] = np.clip(step[:, 0], xmin, xmax); step[:, 1] = np.clip(step[:, 1], ymin, ymax)
+        Y[:, i] = step
+        c1, _ = local(i)
+        back = ~((c1 < c0) | (rng.random(B) < np.exp(np.minimum((c0 - c1) / Tb, 0))))
+        Y[back, i] = old[back]
+    hw, hh = hw0 * size[1], hh0 * size[1]
+    cost, cross = total()
+    return Y[:, :m].astype(float), cost, cross
 
 
-def declutter(X, boxes, bounds, iters=400, gap=3.0, obstacles_too=False):
+def kingdom_slots(rpos, kingdom_slots, users, pinned=()):
+    """Each outside ecosystem takes the sea slot nearest the towns that use it
+    (`users`: kingdom -> {region: weight}); exact, by trying every assignment."""
+    kings = sorted(k for k in kingdom_slots if k not in pinned)
+    free = [kingdom_slots[k] for k in kings]
+    C = np.array([[sum(w * math.dist(p, rpos[r]) for r, w in users.get(k, {}).items()) for p in free] for k in kings])
+    perms = np.array(list(itertools.permutations(range(len(free)))))
+    best = perms[C[np.arange(len(kings)), perms].sum(1).argmin()] if len(kings) else []
+    return dict({k: kingdom_slots[k] for k in pinned}, **{k: free[j] for k, j in zip(kings, best)})
+
+
+def declutter(X, boxes, bounds, iters=400, gap=3.0, obstacles_too=False, fixed=()):
     """Push apart town footprints that still touch after annealing.
 
     Each overlapping pair moves apart along the axis of least penetration;
@@ -260,10 +271,10 @@ def declutter(X, boxes, bounds, iters=400, gap=3.0, obstacles_too=False):
     top, bot, hw, obstacles = boxes
     (xmin, xmax), (ymin, ymax) = bounds
     for _ in range(iters):
-        Y = np.vstack([X, obstacles[:, :2]]) if len(obstacles) else X
-        T = np.concatenate([top, obstacles[:, 2]]) if len(obstacles) else top
-        B = np.concatenate([bot, obstacles[:, 3]]) if len(obstacles) else bot
-        H = np.concatenate([hw, obstacles[:, 4]]) if len(obstacles) else hw
+        Y = np.vstack([X, obstacles[:, :2]])
+        T = np.concatenate([top, obstacles[:, 2]])
+        B = np.concatenate([bot, obstacles[:, 3]])
+        H = np.concatenate([hw, obstacles[:, 4]])
         moved = False
         D = np.zeros_like(X)
         for i in range(n):
@@ -283,6 +294,7 @@ def declutter(X, boxes, bounds, iters=400, gap=3.0, obstacles_too=False):
                     D[i] += v / 2
         if not moved:
             break
+        D[list(fixed)] = 0
         X += np.clip(D, -4, 4)
         X[:, 0] = np.clip(X[:, 0], xmin, xmax)
         X[:, 1] = np.clip(X[:, 1], ymin, ymax)
