@@ -5,6 +5,7 @@
 # Per package:
 #   region  one of the regions below (required unless hidden)
 #   kind    icon: temple (ExaPF only) | citadel | castle | town | village | forge | outpost | port | arena | bridge | tower
+#   sub     subregion key (optional)
 #   tier    1 (capital) .. 4 (hamlet); default comes from GitHub stars
 #   hidden  true to leave it off the map (internal helpers, per-arch builds, ...)
 #   status  active | dormant | ruins | legacy; default from last push and `archived`.
@@ -44,12 +45,19 @@ activity:
   levels: [0.05, 0.2, 0.5, 1.0, 2.0]   # commits/day for 1..5 lit torches
 
 regions:
-  modeling:  {label: "The Modeling Plains",      terrain: grassland, blurb: "Where problems are written down"}
-  solvers:   {label: "The Solver Highlands",     terrain: mountains, blurb: "Interior points and the paths through them"}
-  linalg:    {label: "The Linear Algebra Forges", terrain: volcanic, blurb: "KKT systems are hammered into factors here"}
-  power:     {label: "The Power Grid Coast",     terrain: coast,     blurb: "Optimal power flow, from bus to grid"}
-  bench:     {label: "The Proving Grounds",      terrain: desert,    blurb: "Benchmarks, test sets and diagnosis"}
-  frontier:  {label: "The Frontier",             terrain: forest,    blurb: "Applications beyond the grid"}
+  # Names are Tolkien-flavoured but our own; the blurb says the domain plainly.
+  modeling:  {label: "The Shire of Models",       terrain: grassland, blurb: "Modeling: where problems are written down"}
+  solvers:   {label: "The Misty Iterates",        terrain: mountains, blurb: "Solvers: interior points and the paths through them"}
+  linalg:    {label: "The Deep Forges of Factoria", terrain: volcanic, blurb: "Linear algebra: KKT systems hammered into factors"}
+  power:     {label: "The Gridhaven Shores",      terrain: coast,     blurb: "Power systems: optimal flow from bus to grid"}
+  bench:     {label: "The Barrow-Fields of Trial", terrain: desert,   blurb: "Benchmarks, test sets and diagnosis"}
+  frontier:  {label: "The Wilds Beyond",          terrain: forest,    blurb: "Applications beyond the grid"}
+
+# Subregions: an outlined area inside a region; packages join one with `sub: key`.
+subregions:
+  holds:     {region: linalg,   label: "The Four Holds of the GPU-Smiths"}
+  oldkeeps:  {region: solvers,  label: "Ruins of the Elder Kingdom (ExaSGD)"}
+  exavale:   {region: modeling, label: "The Vale of ExaModels"}
 
 # Old package names that downstream packages still depend on, drawn as roads
 # to their current successor.
@@ -69,13 +77,13 @@ kingdoms:
 
 packages:
   # ── Modeling Plains ────────────────────────────────────────────────
-  ExaModels:             {region: modeling, kind: citadel, tier: 1}
-  ExaModelsCompiler:     {region: modeling, kind: forge, note: "Ahead-of-time compiled ExaModels"}
-  ExaModelsIO:           {region: modeling, kind: port, note: "Reading and writing ExaModels"}
-  ExaModelsAMPL:         {region: modeling, kind: port}
-  ExaModelsSIF:          {region: modeling, kind: port}
-  ExaModelsCollocation:  {region: modeling, kind: town}
-  ExaModelsExamples:     {region: modeling, kind: village}
+  ExaModels:             {sub: exavale, region: modeling, kind: citadel, tier: 1}
+  ExaModelsCompiler:     {sub: exavale, region: modeling, kind: forge, note: "Ahead-of-time compiled ExaModels"}
+  ExaModelsIO:           {sub: exavale, region: modeling, kind: port, note: "Reading and writing ExaModels"}
+  ExaModelsAMPL:         {sub: exavale, region: modeling, kind: port}
+  ExaModelsSIF:          {sub: exavale, region: modeling, kind: port}
+  ExaModelsCollocation:  {sub: exavale, region: modeling, kind: town}
+  ExaModelsExamples:     {sub: exavale, region: modeling, kind: village}
   NLPModelsExtensions:   {region: modeling, kind: bridge}
   ParametricNLPModels:   {region: modeling, kind: village}
   MPCCModels:            {region: modeling, kind: village}
@@ -96,13 +104,13 @@ packages:
   HybridKKT:             {region: solvers, kind: tower}
   MadDiff:               {region: solvers, kind: tower}
   MadNLPGraph:           {hidden: true}
-  SqpSolver:             {region: solvers, kind: castle, status: ruins}
+  SqpSolver:             {sub: oldkeeps, region: solvers, kind: castle, status: ruins}
   ActiveSetMethods:      {hidden: true}
-  Simplex:               {region: solvers, kind: castle, status: ruins}
-  ExaTron:               {region: solvers, kind: castle, status: ruins}
-  ExaAdmm:               {region: solvers, kind: castle, status: ruins}
-  ProxAL:                {region: solvers, kind: castle, status: ruins}
-  Argos:                 {region: solvers, kind: castle, status: ruins}
+  Simplex:               {sub: oldkeeps, region: solvers, kind: castle, status: ruins}
+  ExaTron:               {sub: oldkeeps, region: solvers, kind: castle, status: ruins}
+  ExaAdmm:               {sub: oldkeeps, region: solvers, kind: castle, status: ruins}
+  ProxAL:                {sub: oldkeeps, region: solvers, kind: castle, status: ruins}
+  Argos:                 {sub: oldkeeps, region: solvers, kind: castle, status: ruins}
   BlockNLPAlgorithms:    {hidden: true}
   Hiop:                  {hidden: true}
 
@@ -114,10 +122,10 @@ packages:
   BlockDSS:              {hidden: true}
   SchurDecomposition:    {hidden: true}
   ColPack:               {hidden: true}
-  CuMadNLP:              {region: linalg, kind: outpost, label: "CuMadNLP (CUDA)", note: "MadNLP on NVIDIA GPUs"}
-  RocMadNLP:             {region: linalg, kind: outpost, label: "RocMadNLP (AMD)", note: "MadNLP on AMD GPUs"}
-  OneMadNLP:             {region: linalg, kind: outpost, label: "OneMadNLP (Intel)", note: "MadNLP on Intel GPUs"}
-  MtlMadNLP:             {region: linalg, kind: outpost, label: "MtlMadNLP (Apple)", note: "MadNLP on Apple silicon"}
+  CuMadNLP:              {sub: holds, region: linalg, kind: outpost, label: "CuMadNLP (CUDA)", note: "MadNLP on NVIDIA GPUs"}
+  RocMadNLP:             {sub: holds, region: linalg, kind: outpost, label: "RocMadNLP (AMD)", note: "MadNLP on AMD GPUs"}
+  OneMadNLP:             {sub: holds, region: linalg, kind: outpost, label: "OneMadNLP (Intel)", note: "MadNLP on Intel GPUs"}
+  MtlMadNLP:             {sub: holds, region: linalg, kind: outpost, label: "MtlMadNLP (Apple)", note: "MadNLP on Apple silicon"}
   MadCoreCUDA:           {hidden: true}
   MadCoreAMDGPU:         {hidden: true}
   MadCoreOneAPI:         {hidden: true}

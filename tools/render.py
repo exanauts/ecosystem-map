@@ -7,7 +7,8 @@ Writes build/map.svg, build/map.pdf, build/map.png and build/layout.json.
 Units are millimetres throughout. Layout is a deterministic force simulation;
 pin any package or region with `at: [x, y]` in ecosystem.yaml.
 """
-import argparse, base64, datetime, io, json, math, random
+import argparse, base64, datetime, io, json, math, os, random, sys
+
 from html import escape
 from pathlib import Path
 
@@ -16,6 +17,12 @@ import numpy as np
 import yaml
 from shapely.geometry import MultiPoint, Point, Polygon, MultiPolygon, LineString
 from shapely.ops import unary_union, voronoi_diagram
+
+# Set iteration order feeds the layout optimizer; pin the hash seed so a map
+# renders identically on every run and machine.
+if os.environ.get("PYTHONHASHSEED") is None:
+    os.environ["PYTHONHASHSEED"] = "0"
+    os.execv(sys.executable, [sys.executable] + sys.argv)
 
 SIZES = {"A0": (1189, 841), "A1": (841, 594)}
 INK, INK2 = "#3b2a1a", "#6b4f33"
@@ -85,7 +92,7 @@ def load(cfg_path, inv_path):
                                      else "dormant" if age > rules.get("dormant_after_days", 365) else "active")
         s = p["stars"]
         tier = c.get("tier") or (1 if s >= 150 else 2 if s >= 40 else 3 if s >= 5 else 4)
-        pk[name] = dict(name=name, label=c.get("label", name), region=c["region"], kind=c.get("kind", "town"),
+        pk[name] = dict(name=name, label=c.get("label", name), region=c["region"], sub=c.get("sub"), kind=c.get("kind", "town"),
                         tier=tier, status=status, note=c.get("note") or p["description"], at=c.get("at"),
                         repo=p["repo"], url=p.get("url", f"https://github.com/{p['repo']}") +
                         (f"/tree/HEAD/{p['subdir']}" if p.get("subdir") else ""), per_day=(p.get("activity") or {}).get("per_day", 0.0),
@@ -170,6 +177,8 @@ def layout(cfg, pk, g, W, H, seed=7):
         names.append(f"F:{i}"); idx[f"F:{i}"] = len(names) - 1
         X = np.vstack([X, [x, y]]); cen = np.vstack([cen, [x, y]]); pinned = np.append(pinned, True)
         hw = np.append(hw, a); hh = np.append(hh, b); off = np.append(off, 0)
+    subs = [np.array([idx[n] for n in names if n in pk and pk[n]["sub"] == sname])
+            for sname in sorted({pk[n]["sub"] for n in pk if pk[n]["sub"]})]
     und = g.to_undirected()
     E = [(idx[a], idx[b], pk[a]["region"] == pk[b]["region"]) for a, b in und.edges() if a in idx and b in idx]
     for it in range(2500):
@@ -197,6 +206,8 @@ def layout(cfg, pk, g, W, H, seed=7):
             F[i] += k * v
             F[j] -= k * v
         F += 0.006 * (cen - X)
+        for members in subs:
+            F[members] += 0.03 * (X[members].mean(0) - X[members])
         F[pinned] = 0
         X += np.clip(F, -6, 6)
         X[~pinned, 0] = np.clip(X[~pinned, 0], *BOUNDS_X(W))
@@ -239,6 +250,8 @@ def best_layout(cfg, pk, g, W, H, tries=4, iters=6000):
             X, after = cx.anneal(sk, X, rat, kat, boxes, (BOUNDS_X(W), BOUNDS_Y(H)), np.random.default_rng(seed), iters)
         else:
             after = before
+        X = cx.declutter(X, boxes, (BOUNDS_X(W), BOUNDS_Y(H)))
+        after = sk.count(X, rat, kat)
         pos = {n: (float(X[i, 0]), float(X[i, 1])) for i, n in enumerate(sk.names)}
         print(f"  seed {seed}: skeleton crossings {before} -> {after}")
         if best is None or after < best[0]:
@@ -575,6 +588,39 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
     borders = unary_union([geom.boundary for geom in regions.values()]).difference(cont.boundary.buffer(1.5))
     o.append(f'<path d="{path_d_lines(borders)}" fill="none" stroke="#8a3b2a" stroke-width=".9" stroke-dasharray="4 2 1 2" opacity=".65"/>')
     o.append(f'<path d="{path_d(cont)}" fill="none" stroke="{INK}" stroke-width="1.4"/>')
+    sub_labels = []
+    for sname, sc in cfg.get("subregions", {}).items():
+        members = [n for n in pos if pk[n]["sub"] == sname]
+        if not members:
+            continue
+        blobs = []
+        for n in members:
+            x, y = pos[n]; p = pk[n]; sz = TIER_SIZE[p["tier"]]
+            hw = max(label_w(p), note_w(p), sz) / 2 + 6
+            blobs.append(Polygon([(x - hw, y - sz - 8), (x + hw, y - sz - 8), (x + hw, y + TIER_FONT[p["tier"]] + 20), (x - hw, y + TIER_FONT[p["tier"]] + 20)]))
+        others = []
+        for n in pos:
+            if pk[n]["sub"] != sname:
+                x, y = pos[n]; p = pk[n]; sz = TIER_SIZE[p["tier"]]
+                hw = max(label_w(p), sz) / 2 + 4
+                others.append(Polygon([(x - hw, y - sz - 4), (x + hw, y - sz - 4), (x + hw, y + TIER_FONT[p["tier"]] + 8), (x - hw, y + TIER_FONT[p["tier"]] + 8)]))
+        # hug the members: their hull, minus every other town, keeping the part around the members
+        area = unary_union(blobs).convex_hull.buffer(8).intersection(regions[sc["region"]].buffer(-3)).difference(unary_union(others))
+        if area.geom_type == "MultiPolygon":
+            area = unary_union([g for g in area.geoms if g.intersects(unary_union(blobs))])
+        area = roughen(area.buffer(6).buffer(-6), rng, amp=2.5, step=3) if not area.is_empty else area
+        if area.is_empty:
+            continue
+        o.append(f'<path d="{path_d(area)}" fill="{INK}" fill-opacity=".06" stroke="{INK}" stroke-width=".7" stroke-dasharray="1.2 1.6" stroke-opacity=".7"/>')
+        # label on the outline where it collides with no town: try top, bottom, then corners
+        minx, miny, maxx, maxy = area.bounds
+        tw = measure(sc["label"], 8, "it") + 3
+        towns = unary_union(blobs + others)
+        cands = [((minx + maxx) / 2, miny - 2.5), ((minx + maxx) / 2, maxy + 7), (minx + tw / 2, miny - 2.5),
+                 (maxx - tw / 2, miny - 2.5), (minx + tw / 2, maxy + 7), (maxx - tw / 2, maxy + 7)]
+        box = lambda c: Polygon([(c[0] - tw / 2, c[1] - 6.5), (c[0] + tw / 2, c[1] - 6.5), (c[0] + tw / 2, c[1] + 2), (c[0] - tw / 2, c[1] + 2)])
+        lx, ly = min(cands, key=lambda c: box(c).intersection(towns).area)
+        sub_labels.append(text(lx, ly, sc["label"], 8, "it halo", extra='letter-spacing=".4"'))
     # keep-out zones for decoration
     keep = []
     for n, (x, y) in pos.items():
@@ -611,6 +657,7 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
             if cfg["regions"][r]["terrain"] == "coast" and rng.random() < .3:
                 k = "tree"
             o.append(glyph(k, x, y, {"mountain": rng.uniform(5, 9), "volcano": rng.uniform(6, 9)}.get(k, rng.uniform(3, 4.5)), rng))
+    o += sub_labels
     # region names
     for r, (x, y) in rat.items():
         c = cfg["regions"][r]

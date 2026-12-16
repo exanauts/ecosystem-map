@@ -26,13 +26,18 @@ python tools/render.py     # A0 poster in build/
 The layout minimizes road crossings in two levels (`tools/crossings.py`): an
 exact search over which slot each region and outside ecosystem gets, then
 simulated annealing over town positions (crossings, label overlap, territory,
-road length) from a few force-layout seeds. `--iters 0 --no-slots` skips it.
+road length, subregion cohesion) from a few force-layout seeds, then a small
+nudge that pulls apart town labels still touching. `--iters 0 --no-slots`
+skips it. The render pins Python's hash seed, so the same data always gives
+the same map.
 The render prints how many road crossings were drawn. To fix a town or region in place, give it `at: [x, y]` (millimetres
 from the top-left corner) in `ecosystem.yaml`; `build/layout.json` has the
 current positions to copy from.
 
 To add a package from outside the orgs, list its repo under `sources.repos`.
 To add a package to the map, give it a `region` and `kind` under `packages`.
+To group towns inside a region, declare the group under `subregions` and give
+each member `sub: <name>`; the group is kept together and outlined.
 
 The scheduled regeneration workflow is next.
 

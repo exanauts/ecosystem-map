@@ -55,6 +55,11 @@ class Skeleton:
         self.names = sorted(pk)
         self.idx = {n: i for i, n in enumerate(self.names)}
         self.region = [pk[n]["region"] for n in self.names]
+        subs = {}
+        for i, n in enumerate(self.names):
+            if pk[n].get("sub"):
+                subs.setdefault(pk[n]["sub"], []).append(i)
+        self.subs = [np.array(v) for v in subs.values() if len(v) > 1]
         self.regions = sorted(set(self.region))
         self.local, self.cross_users = [], {r: set() for r in self.regions}
         self.pairs, self.kpairs = set(), set()
@@ -70,6 +75,7 @@ class Skeleton:
                 self.cross_users[ra].add(ia); self.cross_users[rb].add(ib)
                 self.pairs.add(tuple(sorted((ra, rb))))
         self.users = {r: sorted(u) for r, u in self.cross_users.items() if u}
+        self.pairs, self.kpairs = sorted(self.pairs), sorted(self.kpairs)   # deterministic order
 
     def segments(self, X, rat, kat):
         """Skeleton segments for town positions X (n×2)."""
@@ -109,6 +115,7 @@ def assign_slots(sk, pk, g, region_slots, kingdom_slots, pinned_r=(), pinned_k=(
     edges = list(w.items())
     regs = [r for r in sk.regions if r not in pinned_r]
     kings = sorted({k for (t, _, k) in w if t == "K"} - set(pinned_k))
+    edges.sort()
 
     def score(rpos, kpos):
         P, Q, ip, iq, ww = [], [], [], [], []
@@ -150,7 +157,7 @@ def assign_slots(sk, pk, g, region_slots, kingdom_slots, pinned_r=(), pinned_k=(
 
 # ───────────────────────── level 2: annealing ─────────────────────────
 
-def anneal(sk, X, rat, kat, boxes, bounds, rng, iters=6000, w_cross=40.0, w_over=0.3, w_coh=0.002, w_len=0.002):
+def anneal(sk, X, rat, kat, boxes, bounds, rng, iters=6000, w_cross=40.0, w_over=1.0, w_coh=0.002, w_len=0.002):
     """Simulated annealing over town positions.
 
     boxes: (top, bot, hw) arrays per town for the label footprint, plus fixed
@@ -188,7 +195,9 @@ def anneal(sk, X, rat, kat, boxes, bounds, rng, iters=6000, w_cross=40.0, w_over
         da = np.linalg.norm(X[:, None, :] - anchors[None, :, :], axis=2)
         da[np.arange(len(X)), own] = np.inf
         trespass = np.clip(d - da.min(1) + 25, 0, None)
-        return (w_cross * c + w_over * overlap(X) + w_coh * (np.clip(d - 100, 0, None) ** 2).sum()
+        # subregion members stay together
+        sub = sum((np.clip(np.linalg.norm(X[m] - X[m].mean(0), axis=1) - 35, 0, None) ** 2).sum() for m in sk.subs)
+        return (w_cross * c + w_over * overlap(X) + w_coh * (np.clip(d - 100, 0, None) ** 2).sum() + 0.25 * sub
                 + 0.2 * (trespass ** 2).sum() + w_len * length(X)), c
 
     cur, cur_c = cost(X)
@@ -217,3 +226,44 @@ def anneal(sk, X, rat, kat, boxes, bounds, rng, iters=6000, w_cross=40.0, w_over
             if cur < best:
                 best, best_X, best_c = cur, X.copy(), cur_c
     return best_X, best_c
+
+
+def declutter(X, boxes, bounds, iters=400, gap=3.0, obstacles_too=False):
+    """Push apart town footprints that still touch after annealing.
+
+    Each overlapping pair moves apart along the axis of least penetration;
+    obstacles (rows past the towns) stay put. Moves are small, so the road
+    skeleton and its crossings are essentially unchanged.
+    """
+    X = X.copy()
+    n = len(X)
+    top, bot, hw, obstacles = boxes
+    (xmin, xmax), (ymin, ymax) = bounds
+    for _ in range(iters):
+        Y = np.vstack([X, obstacles[:, :2]]) if len(obstacles) else X
+        T = np.concatenate([top, obstacles[:, 2]]) if len(obstacles) else top
+        B = np.concatenate([bot, obstacles[:, 3]]) if len(obstacles) else bot
+        H = np.concatenate([hw, obstacles[:, 4]]) if len(obstacles) else hw
+        moved = False
+        D = np.zeros_like(X)
+        for i in range(n):
+            for j in range(i + 1, len(Y) if obstacles_too else n):
+                ox = min(Y[i, 0] + H[i], Y[j, 0] + H[j]) - max(Y[i, 0] - H[i], Y[j, 0] - H[j]) + gap
+                oy = min(Y[i, 1] + B[i], Y[j, 1] + B[j]) - max(Y[i, 1] - T[i], Y[j, 1] - T[j]) + gap
+                if ox <= 0 or oy <= 0:
+                    continue
+                moved = True
+                if ox < oy:
+                    v = np.array([np.sign(Y[i, 0] - Y[j, 0]) or 1.0, 0.0]) * ox
+                else:
+                    v = np.array([0.0, np.sign(Y[i, 1] - Y[j, 1]) or 1.0]) * oy
+                if j < n:
+                    D[i] += v / 4; D[j] -= v / 4
+                else:
+                    D[i] += v / 2
+        if not moved:
+            break
+        X += np.clip(D, -4, 4)
+        X[:, 0] = np.clip(X[:, 0], xmin, xmax)
+        X[:, 1] = np.clip(X[:, 1], ymin, ymax)
+    return X
