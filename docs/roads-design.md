@@ -76,10 +76,11 @@ between towns and only the finalists are routed.
 - **Swap moves.** In a full region a town cannot move because every spot is
   taken. Swapping two towns of a region is the move that untangles it.
 - **A crossing costs 2.** At 1 the search traded crossings for tidiness and
-  the routed maps had 9 to 15 bridges; at 2 they had 3 to 6.
+  the routed maps had 7 to 15 bridges; at 2 they had 3 to 6.
 - **The twelve best are routed.** Straight-line crossings predict bridges
-  poorly (a layout with 9 came out at 5 bridges, one with 6 at 13), since the
-  router bends roads around towns. So the choice is made on the routed result.
+  poorly, since the router bends roads around towns: the twelve finalists of
+  one run had 6 to 15 straight-line crossings and came out at 6 to 13 bridges,
+  in no matching order. So the choice is made on the routed result.
 - **Subregions** must sit off the middle of their region with no other town
   of the region beyond them. Without that term the ruins marsh ends up as an
   enclave.
@@ -92,8 +93,8 @@ between towns and only the finalists are routed.
   geography: 21 bridges against 10 from a cold start. ShiftedKKT sits in
   linear algebra and its one user in the Frontier, and the main map's
   arrangement has no good place for that road.
-- **Making roads swing wide of their own town's label**: tidier at the door,
-  more bridges overall.
+- **Making roads swing wide of their own town's label**: no gain. Bridges
+  went up on two of four test layouts and down on one.
 - **Counting a footpath crossing like a road crossing**: footpaths are thin
   and dotted, so they weigh half in the search and do not get a bridge.
 
