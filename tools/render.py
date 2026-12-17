@@ -7,7 +7,7 @@ Writes build/map.svg, build/map.pdf, build/map.png and build/layout.json.
 Units are millimetres throughout. Layout is a deterministic force simulation;
 pin any package or region with `at: [x, y]` in ecosystem.yaml.
 """
-import argparse, base64, datetime, io, itertools, json, math, os, random, sys
+import argparse, base64, datetime, heapq, io, itertools, json, math, os, random, sys
 
 from html import escape
 from pathlib import Path
@@ -130,8 +130,7 @@ def load(cfg_path, inv_path):
     full.graph["weak"] = weak
     g = reduce_deps(full, weak)
     g.graph["weak"] = weak & set(g.edges())
-    import roads
-    return cfg, pk, roads.crossroads(g, full), full
+    return cfg, pk, g, full
 
 
 def reduce_deps(full, weak):
@@ -191,7 +190,7 @@ def footprints(cfg, pk, names, rat, W, H):
     return np.array(top), np.array(bot), np.array(hw), np.array(obstacles, float)
 
 
-def layouts(cfg, pk, g, W, H, iters=12000, slots=True, keep=12):
+def layouts(cfg, pk, g, full, W, H, iters=12000, slots=True, keep=12):
     """Lay out the towns for the roads in g: few crossings, no road through a
     town. First which region takes which slot (every assignment, annealed side
     by side with small footprints, the weaker ones dropped in rounds), then the
@@ -199,7 +198,10 @@ def layouts(cfg, pk, g, W, H, iters=12000, slots=True, keep=12):
     Returns the `keep` best layouts, best first, each as
     (positions of towns and crossroads, region slots, kingdom slots)."""
     import crossings as cx
-    sk = cx.Skeleton(pk, g)
+    # roads that several towns share become one trunk on the map; in the search, where roads are straight
+    # lines, a crossroads stands in for each such trunk
+    g = cx.crossroads(g, full)
+    sk = cx.Skeleton(pk, g, full)
     rng = np.random.default_rng(cfg.get("layout_seed", 1))
     rslots = {r: tuple(c.get("at") or DEFAULT_REGION_AT.get(r, (W / 2, H / 2))) for r, c in cfg["regions"].items()}
     kslots = {k: tuple(c.get("at") or DEFAULT_KINGDOM_AT.get(k, (W / 2, 40))) for k, c in cfg["kingdoms"].items()}
@@ -385,6 +387,112 @@ def land(cfg, pk, pos, rat, W, H, rng, extra=()):
     return cont, regions, wastes, ash
 
 
+RELIEF = {  # region terrain: hill height, share of woods, size of hills and dales (mm)
+    "mountains": (1.0, .08, 85), "volcanic": (.9, .04, 70), "forest": (.45, .75, 110),
+    "grassland": (.42, .12, 130), "coast": (.35, .22, 120), "desert": (.5, 0., 100)}
+
+
+def relief(cfg, g, full, where, regions, cont, foot, W, H, rng, step=2.5):
+    """The lie of the land over the road grid, made after the layout around the
+    straight-line skeleton of the roads: hills and woods in the character of
+    each region fill the open fields, the land is low along the skeleton, and a
+    ridge rises between roads that may not share. Rivers run from the highest
+    ground to the sea. Returns (height, woods, river cells, river lines), the
+    first three as flat arrays over the grid of roads.Network."""
+    import shapely, roads
+    from scipy.ndimage import gaussian_filter
+    nx_, ny_ = int(W / step) + 2, int(H / step) + 2
+    gx, gy = (a.ravel() for a in np.meshgrid(np.arange(nx_) * step, np.arange(ny_) * step))
+    height, woods = np.zeros(nx_ * ny_), np.zeros(nx_ * ny_)
+    for r, geom in sorted(regions.items()):
+        amp, wood, size = RELIEF[cfg["regions"][r]["terrain"]]
+        inside = shapely.contains_xy(geom, gx, gy)
+        hills = np.clip((roads._noise(ny_, nx_, rng, size / step).ravel() - .38) / .3, 0, 1)
+        trees = np.clip((roads._noise(ny_, nx_, rng, 70 / step).ravel() - (1 - wood)) / max(wood, .05), 0, 1) if wood else 0
+        height[inside] = amp * hills[inside]
+        woods[inside] = (trees * np.ones_like(height))[inside]
+    smooth = lambda a, mm: gaussian_filter(a.reshape(ny_, nx_), mm / step).ravel()
+    height, woods = smooth(height, 6), smooth(woods, 4)
+    # the skeleton: low land along it, a ridge between roads that may not share
+    edges = [(a, b) for a, b in g.edges() if a in where and b in where]
+    fw = full.graph.get("weak", set())
+    dany = {n: nx.descendants(full, n) for n in full}
+    ok = lambda e, f: (e[1] == f[1] or f[1] in dany.get(e[0], ())) and (e[1] == f[1] or e[1] in dany.get(f[0], ())) and e[0] != f[1] and f[0] != e[1]
+    D = np.empty((len(edges), len(gx)), np.float32)
+    for k, (a, b) in enumerate(edges):
+        (ax, ay), (bx, by) = where[a], where[b]
+        dx, dy = bx - ax, by - ay
+        t = np.clip(((gx - ax) * dx + (gy - ay) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
+        D[k] = np.hypot(ax + t * dx - gx, ay + t * dy - gy)
+    near = D.argmin(0)
+    d1 = D[near, np.arange(len(gx))]
+    height *= .35 + .65 * np.clip((d1 - 10) / 45, 0, 1)
+    ridge = np.zeros(len(gx))
+    for k, e in enumerate(edges):
+        cells = np.where(near == k)[0]
+        rivals = [j for j, f in enumerate(edges) if j != k and not ok(e, f) and not set(e) & set(f)]
+        if not len(cells) or not rivals:
+            continue
+        d2 = D[rivals][:, cells].min(0)
+        ridge[cells] = np.exp(-((d2 - d1[cells]) / 7) ** 2) * np.clip(1 - d1[cells] / 40, 0, 1)
+    height = np.maximum(height, .75 * smooth(ridge, 3))
+    land = shapely.contains_xy(cont.buffer(-2), gx, gy)
+    height[~land], woods[~land] = 0, 0
+    # rivers: from the highest ground, down the dales, to the sea
+    blocked = np.zeros(len(gx), bool)
+    for f in foot:
+        blocked[f] = True
+    for p in where.values():
+        blocked |= np.hypot(gx - p[0], gy - p[1]) < 22
+    wander = roads._noise(ny_, nx_, rng, 14 / step).ravel()   # rivers wind
+    cost = (1 + 8 * height + 14 * wander + 40 * smooth(blocked.astype(float), 4)).tolist()
+    river = np.zeros(len(gx), bool)
+    lines, sources = [], []
+    from scipy.ndimage import distance_transform_edt
+    inland = distance_transform_edt(land.reshape(ny_, nx_)).ravel() * step   # mm to the sea
+    order = np.argsort(-height * np.clip((inland - 60) / 120, 0, 1))
+    for c in order[:4000]:
+        if blocked[c] or not land[c] or any(math.hypot(gx[c] - x, gy[c] - y) < 260 for x, y in sources):
+            continue
+        sources.append((gx[c], gy[c]))
+        if len(sources) == 3:
+            break
+    for sx, sy in sources:
+        src = int(round(sy / step)) * nx_ + int(round(sx / step))
+        dist, came, heap = {src: 0.0}, {}, [(0.0, src)]
+        end = None
+        while heap:
+            dc, c = heapq.heappop(heap)
+            if dc > dist.get(c, math.inf):
+                continue
+            if not land[c] or river[c]:   # the sea, or another river
+                end = c
+                break
+            for dd, w in ((1, 1), (-1, 1), (nx_, 1), (-nx_, 1), (nx_ + 1, 1.41), (nx_ - 1, 1.41), (-nx_ + 1, 1.41), (-nx_ - 1, 1.41)):
+                v = c + dd
+                if 0 <= v < len(gx):
+                    nd = dc + w * .5 * (cost[c] + cost[v])
+                    if nd < dist.get(v, math.inf):
+                        dist[v] = nd; came[v] = c
+                        heapq.heappush(heap, (nd, v))
+        if end is None:
+            continue
+        path = [end]
+        while path[-1] != src:
+            path.append(came[path[-1]])
+        path = path[::-1]
+        if len(path) * step < (120 if not land[end] else 50):   # a brook, not a river
+            continue
+        pts = np.array([(gx[c], gy[c]) for c in path], float)
+        from scipy.ndimage import gaussian_filter1d
+        pts = np.stack([gaussian_filter1d(pts[:, j], 2.5, mode="nearest") for j in range(2)], 1)
+        lines.append(pts)
+        for c in path:
+            river[c] = True
+    river = smooth(river.astype(float), 1.5) > .15
+    return height, woods, river, lines
+
+
 # ───────────────────────────── textures ─────────────────────────────
 
 def noise(h, w, rng, octaves=6):
@@ -444,6 +552,10 @@ def glyph(kind, x, y, s, rng):
         return (f'<path d="M{x - s:.1f},{y:.1f} L{x - s * .25:.1f},{y - h:.1f} L{x + s * .25:.1f},{y - h:.1f} L{x + s:.1f},{y:.1f}" fill="#d9b99a" stroke="{c}" stroke-width=".6"/>'
                 f'<path d="M{x - s * .25:.1f},{y - h:.1f} Q{x:.1f},{y - h * .7:.1f} {x + s * .25:.1f},{y - h:.1f}" fill="#b5442c" stroke="{c}" stroke-width=".4"/>'
                 f'<path d="M{x:.1f},{y - h - 1:.1f} q{-s * .3:.1f},{-s * .3:.1f} 0,{-s * .55:.1f} q{s * .3:.1f},{-s * .25:.1f} 0,{-s * .5:.1f}" fill="none" stroke="#8a7a6a" stroke-width=".5" opacity=".7"/>')
+    if kind == "hill":   # a low, rounded hill
+        return (f'<path d="M{x - s:.1f},{y:.1f} Q{x - s * .45:.1f},{y - s * .9:.1f} {x + s * .1:.1f},{y - s * .62:.1f} Q{x + s * .7:.1f},{y - s * .4:.1f} {x + s:.1f},{y:.1f}" '
+                f'fill="#e4dcb4" stroke="{c}" stroke-width=".5" stroke-linecap="round"/>'
+                f'<path d="M{x + s * .1:.1f},{y - s * .62:.1f} Q{x + s * .55:.1f},{y - s * .35:.1f} {x + s * .6:.1f},{y:.1f} L{x + s:.1f},{y:.1f} Q{x + s * .7:.1f},{y - s * .4:.1f} {x + s * .1:.1f},{y - s * .62:.1f}Z" fill="{c}" opacity=".15"/>')
     if kind == "tree":
         return (f'<path d="M{x:.1f},{y:.1f} v{-s * .4:.1f}" stroke="{c}" stroke-width=".5"/>'
                 f'<path d="M{x - s * .45:.1f},{y - s * .35:.1f} L{x:.1f},{y - s * 1.3:.1f} L{x + s * .45:.1f},{y - s * .35:.1f}Z" fill="#7f9c62" stroke="{c}" stroke-width=".45"/>')
@@ -620,7 +732,7 @@ def wrap(s, n):
     return lines + ([cur] if cur else [])
 
 
-def render(cfg, pk, g, pos, rat, W, H, seed=7):
+def render(cfg, pk, g, full, pos, rat, W, H, seed=7):
     rng = np.random.default_rng(seed)
     cross = {n: p for n, p in pos.items() if n.startswith("X:")}   # crossroads are laid out with the towns
     pos = {n: p for n, p in pos.items() if n in pk}
@@ -724,32 +836,47 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
         kh[k] = (wastes[k][0], wastes[k][1] + 12)
     keep = unary_union([keep] + [Polygon([(kh[k][0] - 32, kh[k][1] - 55), (kh[k][0] + 40, kh[k][1] - 55), (kh[k][0] + 40, kh[k][1] + 22), (kh[k][0] - 32, kh[k][1] + 22)]) for k in marks])
     # roads: over the terrain, under everything else
-    svg, lines = draw_roads(cfg, pk, g, pos, cross, {k: kh[k] for k in marks}, cont, label_boxes, W, H, rng)
+    svg, lines, forks = draw_roads(cfg, pk, g, full, pos, {k: kh[k] for k in marks}, cont, regions, label_boxes, W, H, rng)
     o.append(svg)
     keep = unary_union([keep] + lines)
-    # terrain decorations
+    # terrain decorations, drawn from the same relief the roads followed
+    import shapely
+    height, woods, gnx, gstep = STATS["land"]
+    at = lambda arr, x, y: arr[np.rint(y / gstep).astype(int) * gnx + np.rint(x / gstep).astype(int)]
+    marsh = unary_union(marshes) if marshes else Polygon()
     for r, geom in regions.items():
-        _, gk = TERRAIN[cfg["regions"][r]["terrain"]]
-        inner = geom.buffer(-6)
+        terrain = cfg["regions"][r]["terrain"]
+        hill = {"mountains": "mountain", "volcanic": "volcano", "desert": "dune"}.get(terrain, "hill")
         minx, miny, maxx, maxy = geom.bounds
-        placed = []
-        density = {"mountain": 1 / 650, "volcano": 1 / 1400, "tree": 1 / 260, "dune": 1 / 700, "grass": 1 / 500}[gk]
-        for _ in range(int(geom.area * density * 3)):
-            x, y = rng.uniform(minx, maxx), rng.uniform(miny, maxy)
-            pt = Point(x, y)
-            if not inner.contains(pt) or keep.contains(pt) or any(m.contains(pt) for m in marshes) or any((x - a) ** 2 + (y - b) ** 2 < 120 for a, b in placed):
+        xs, ys = np.meshgrid(np.arange(minx, maxx, 6.5), np.arange(miny, maxy, 6.5))
+        xs = (xs + rng.uniform(-2.5, 2.5, xs.shape)).ravel(); ys = (ys + rng.uniform(-2.5, 2.5, ys.shape)).ravel()
+        ok = shapely.contains_xy(geom.buffer(-6), xs, ys) & ~shapely.contains_xy(keep, xs, ys) & ~shapely.contains_xy(marsh, xs, ys)
+        xs, ys = xs[ok], ys[ok]
+        h, w = at(height, xs, ys), at(woods, xs, ys)
+        u = rng.random(len(xs))
+        kinds = np.where(u < np.clip((h - .22) / .5, 0, 1) ** 1.4, 1, np.where(u < .9 * np.clip(w, 0, 1), 2,
+                         np.where(u < (.06 if terrain in ("grassland", "coast") else 0), 3, 0)))
+        placed, cell = [], {}
+        for i in np.argsort(-h):   # the high ground first
+            k = kinds[i]
+            if not k:
                 continue
-            placed.append((x, y))
-            if len(placed) > geom.area * density:
-                break
-        kind = gk
-        for x, y in sorted(placed, key=lambda p: p[1]):
-            k = kind
-            if kind == "volcano" and rng.random() < .6:
-                k = "mountain"
-            if cfg["regions"][r]["terrain"] == "coast" and rng.random() < .3:
-                k = "tree"
-            o.append(glyph(k, x, y, {"mountain": rng.uniform(5, 9), "volcano": rng.uniform(6, 9)}.get(k, rng.uniform(3, 4.5)), rng))
+            x, y = xs[i], ys[i]
+            gap = {1: 9 + 6 * h[i], 2: 5.5, 3: 9}[k]
+            key = (int(x // 15), int(y // 15))
+            if any((x - a) ** 2 + (y - b) ** 2 < gap ** 2 for dx in (-1, 0, 1) for dy in (-1, 0, 1) for a, b in cell.get((key[0] + dx, key[1] + dy), ())):
+                continue
+            cell.setdefault(key, []).append((x, y))
+            placed.append((x, y, k, h[i]))
+        for x, y, k, hh in sorted(placed, key=lambda p: p[1]):
+            if k == 1:
+                kind = hill if not (hill == "volcano" and rng.random() < .65) else "mountain"
+                size = {"mountain": 4 + 7 * hh, "volcano": 5 + 5 * hh, "dune": 4 + 4 * hh, "hill": 3.5 + 4 * hh}[kind]
+                o.append(glyph(kind, x, y, size, rng))
+            elif k == 2:
+                o.append(glyph("tree", x, y, rng.uniform(3, 4.5), rng))
+            else:
+                o.append(glyph("grass", x, y, rng.uniform(3, 4.2), rng))
     for m in marshes:   # pools and reed beds
         minx, miny, maxx, maxy = m.bounds
         inner, placed = m.buffer(-4), []
@@ -797,8 +924,8 @@ def render(cfg, pk, g, pos, rat, W, H, seed=7):
             for i, ln in enumerate(lines):
                 o.append(text(sx, ly + i * 7.5, ln, 7, "sc halo"))
             o.append(text(sx, ly - 1 + len(lines) * 7.5, sub, 4.6, "it halo"))
-    for n, (x, y) in cross.items():   # where roads to the same towns meet and part
-        o.append(signpost(x, y, 11, g.out_degree(n)))
+    for x, y, k in forks:   # where roads part in open country
+        o.append(signpost(x, y, 9, min(k, 3)))
     # settlements
     for n in sorted(pos, key=lambda n: pos[n][1]):
         p = pk[n]; x, y = pos[n]; s = TIER_SIZE[p["tier"]]; f = TIER_FONT[p["tier"]]
@@ -913,37 +1040,50 @@ def town_boxes(p, x, y):
     return (x - s * .55, y - icon_h(p), x + s * .55, y), (x - lw, y, x + lw, y + f + 4 + 4.6 * len(note_lines(p)))
 
 
-def draw_roads(cfg, pk, g, pos, cross, marks, cont, label_boxes, W, H, rng):
-    """Route and draw every road of g. Returns the SVG and the roads' outlines
-    (for keeping terrain decoration off them)."""
-    import roads
-    net = roads.Roads(W, H, cont, rng)
+RELIEF_COST = (1.6, .25, 6.0)   # extra cost of a road per mm: on a hill of height 1, in full woods, on a river
+
+
+def draw_roads(cfg, pk, g, full, pos, marks, cont, regions, label_boxes, W, H, rng):
+    """Grow, check and draw the road network for g. Returns the SVG, the roads'
+    outlines (for keeping terrain decoration off them) and the forks."""
+    import roads, metrics
     where, boxes = dict(pos), {}
     for n, (x, y) in pos.items():
         boxes[n] = town_boxes(pk[n], x, y)
-        net.add_town(n, (x, y), *boxes[n])
-    for n, (x, y) in cross.items():
-        where[n] = (x, y)
-        net.add_town(n, (x, y), (x - 4, y - 11, x + 4, y + 1))
     for k, (x, y) in marks.items():
         where["K:" + k] = (x, y)
-        net.add_town("K:" + k, (x, y), (x - 26, y - 40, x + 26, y), (x - 30, y, x + 30, y + 22))
+        boxes["K:" + k] = ((x - 26, y - 40, x + 26, y), (x - 30, y, x + 30, y + 22))
+    probe = roads.Network(W, H, cont, rng)
+    foot = []
+    for n, b in boxes.items():
+        probe.add_town(n, where[n], *b)
+        foot.append(probe.foot[n])
+    height, woods, river, rivers = relief(cfg, g, full, where, regions, cont, foot, W, H, rng)
+    net = roads.Network(W, H, cont, rng, relief=RELIEF_COST[0] * height + RELIEF_COST[1] * woods + RELIEF_COST[2] * river
+                        + .15 * roads._noise(probe.ny, probe.nx, rng, 25 / probe.step).ravel())
+    for n, b in boxes.items():
+        net.add_town(n, where[n], *b)
     for b in label_boxes:
-        net.soften(b, 4.0)
-    pieces = net.geometry(net.route(g, where), where)
-    xing = roads.crossings(pieces, where)
+        net.soften(b, 6.0)
+    pieces = net.route(g, where, full)
+    bad = net.check()
+    if bad:
+        raise RuntimeError("the road network breaks the contract: " + "; ".join(bad))
+    forks = net.forks(where)
+    xing = roads.crossings(pieces, where, net.door_r)
     wrong = roads.trespass(pieces, boxes) + [(a, b, "the sea") for a, b in net.wet]
-    direct = {(a, b): math.dist(where[a], where[b]) for a, b in g.edges()}
+    m = metrics.measure(pieces, where, net.route_lengths(where))
     STATS.update(roads=g.number_of_edges(), crossings=sum(o["hard"] and u["hard"] for *_, o, u in xing), path_crossings=sum(not (o["hard"] and u["hard"]) for *_, o, u in xing),
-                 trespass=len(wrong), junctions=sum(p["next"] is not None and p["src"] is None or False for p in pieces))
+                 trespass=len(wrong), forks=len(forks), stretches=len(pieces), metrics=m)
     for a, b, t in wrong:
-        print(f"  warning: the road {a or '(trunk)'} -> {b} runs through {t}")
+        print(f"  warning: the road {a or '(junction)'} -> {b or '(junction)'} runs through {t}")
     if os.environ.get("ROADS_DEBUG"):
+        name = lambda p: "+".join(sorted(f"{net.routes[r][0]}>{net.routes[r][1]}" for r in p["routes"]))
         for x, y, o_, u_ in xing:
-            print(f"  crossing at {x:.0f},{y:.0f}: {o_['src'] or '(trunk)'} -> {o_['dest']} ({o_['flow']}{'' if o_['hard'] else ' weak'}) over {u_['src'] or '(trunk)'} -> {u_['dest']} ({u_['flow']}{'' if u_['hard'] else ' weak'})")
+            print(f"  crossing at {x:.0f},{y:.0f}: {name(o_)} over {name(u_)}")
     from shapely.geometry import LineString as LS
     paths, cases, fills, tops, outlines = [], [], [], [], []
-    for p in sorted(pieces, key=lambda p: (p["flow"], p["dest"], str(p["src"]))):
+    for p in sorted(pieces, key=lambda p: (p["flow"], str(p["dest"]), str(p["src"]))):
         line = p["line"]
         if len(line) < 2:
             continue
@@ -970,7 +1110,16 @@ def draw_roads(cfg, pk, g, pos, cross, marks, cont, label_boxes, W, H, rng):
     for x, y, over, under in xing:
         if over["hard"] and under["hard"]:
             bridges.append(bridge(x, y, over))
-    return "".join(paths + cases + fills + tops + bridges), outlines
+    STATS["land"] = (height, woods, probe.nx, probe.step)
+    water = "".join(river_svg(l) for l in rivers)
+    return water + "".join(paths + cases + fills + tops + bridges), outlines, forks
+
+
+def river_svg(line):
+    """A river widening toward the sea."""
+    w = np.linspace(.7, 2.6, len(line))
+    return (f'<path d="{ribbon(line, w + .7)}" fill="#4f6f74" opacity=".55"/>'
+            f'<path d="{ribbon(line, w)}" fill="#a9c6c4"/>')
 
 
 def bridge(x, y, road):
@@ -1100,12 +1249,12 @@ def legend(cfg, W, H, levels=(0.05, 0.2, 0.5, 1, 2)):
     o.append(stroke(f"M{c1},{ry + 3.5 * dy} h22", "sea") + label(c1, 3.5, "Sea lane to an outside ecosystem"))
     for d in (f"M{c2},{ry - 3} q9,0 13,3 h9", f"M{c2},{ry + 3} q9,0 13,-3 h9"):
         o.append(stroke(d, "road", w=1.3))
-    o.append(label(c2, 0, "Roads to the same place join on the way;") + text(c2 + 27, ry + 6.2, "follow one onward and you reach a dependency", 4.4, anchor="start"))
+    o.append(label(c2, 0, "Roads join and part on the way; follow one") + text(c2 + 27, ry + 6.2, "onward and you reach a dependency", 4.4, anchor="start"))
     by = ry + 1.5 * dy
     o.append(stroke(f"M{c2 + 11},{by - 4.5} v9", "road") + stroke(f"M{c2},{by} h22", "road")
              + bridge(c2 + 11, by, dict(line=np.array([[c2, by], [c2 + 22., by]]), width=np.full(2, road_width(1)), flow=1))
              + label(c2, 1.5, "Bridge: two roads cross and do not meet"))
-    o.append(signpost(c2 + 11, ry + 2.5 * dy + 3, 8, 2) + label(c2, 2.5, "Crossroads: every road in leads on to each road out"))
+    o.append(signpost(c2 + 11, ry + 2.5 * dy + 3, 8, 2) + label(c2, 2.5, "Fork: all who come this way need each place ahead"))
     o.append(icon("harbor", c2 + 11, ry + 3.5 * dy + 3, 12, "active") + label(c2, 3.5, "Harbor of an outside ecosystem"))
     # banners
     by = ry + 4.5 * dy + 3
@@ -1176,7 +1325,7 @@ def main():
     ap.add_argument("--tries", type=int, default=12, help="how many of the best layouts to route before choosing")
     ap.add_argument("--layout", help="reuse the town positions of a layout.json instead of searching")
     a = ap.parse_args()
-    cfg, pk, g, _ = load(a.config, a.inventory)
+    cfg, pk, g, full = load(a.config, a.inventory)
     W, H = SIZES[cfg.get("poster", {}).get("size", "A0")]
     if cfg.get("poster", {}).get("orientation") == "portrait":
         W, H = H, W
@@ -1191,17 +1340,26 @@ def main():
         pos = {n: tuple(p) for n, p in {**lay["packages"], **lay["crossroads"]}.items()}
         rat = {r: tuple(p) for r, p in lay["regions"].items()}
         settle(rat, lay["kingdoms"])
-        svg = render(cfg, pk, g, pos, rat, W, H)
+        svg = render(cfg, pk, g, full, pos, rat, W, H)
     else:
         # the layout search scores straight lines between towns; the roads as actually routed decide
+        import metrics
         best = None
-        for pos, rat, kpos in layouts(cfg, pk, g, W, H, iters=a.iters, slots=not a.no_slots, keep=a.tries):
+        for pos, rat, kpos in layouts(cfg, pk, g, full, W, H, iters=a.iters, slots=not a.no_slots, keep=a.tries):
             settle(rat, kpos)
-            svg = render(cfg, pk, g, pos, rat, W, H)
-            score = STATS["crossings"] + .5 * STATS["path_crossings"] + 5 * STATS["trespass"]
-            print(f"  candidate: {STATS['crossings']} bridges, {STATS['path_crossings']} footpath crossings, {STATS['trespass']} through towns")
+            try:
+                svg = render(cfg, pk, g, full, pos, rat, W, H)
+            except RuntimeError as e:   # the network broke the contract: not this layout
+                print(f"  candidate dropped: {e}")
+                continue
+            m = STATS["metrics"]
+            score = (STATS["crossings"] + .5 * STATS["path_crossings"] + 5 * STATS["trespass"]
+                     + 40 * m["side14"] + 15 * m["side32"] + 10 * m["straight"] + max(m["longest"] - 350, 0) / 50)
+            print(f"  candidate {score:.1f}: {STATS['crossings']} bridges, {STATS['path_crossings']} footpath crossings, {STATS['trespass']} through towns; {metrics.report(m)}")
             if best is None or score < best[0]:
                 best = (score, svg, pos, rat, kpos, dict(STATS))
+        if best is None:
+            sys.exit("no layout gave a road network that keeps the contract")
         _, svg, pos, rat, kpos, stats = best
         settle(rat, kpos)
         STATS.update(stats)
@@ -1214,7 +1372,9 @@ def main():
         cairosvg.svg2pdf(bytestring=svg.encode(), write_to=str(out / "map.pdf"))
         add_links(out / "map.pdf", pk, {n: p for n, p in pos.items() if n in pk}, H)
     print(f"{len(pk)} packages, {STATS['roads']} roads: {STATS['crossings']} bridges, {STATS['path_crossings']} footpath crossings, "
-          f"{STATS['trespass']} roads through a town they do not serve -> {out}/map.svg")
+          f"{STATS['trespass']} roads through a town they do not serve, {STATS['forks']} forks -> {out}/map.svg")
+    import metrics
+    print("  " + metrics.report(STATS["metrics"]))
 
 
 if __name__ == "__main__":

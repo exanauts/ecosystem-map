@@ -16,11 +16,18 @@ few assignments from several starts each.
 """
 import itertools, math
 
+import networkx as nx
 import numpy as np
 
 # what each blemish of a layout costs, in crossings
 SWAP = .3   # share of moves that swap two towns
-COST = dict(cross=2.0, length=.002, fork=.4, through=1.0, radius=.01, region=.02, sub=1.0, overlap=.03, obstacle=.15)
+# a crossing is worth about 125 mm of road; length counts more than proportionally (LONG), so one
+# 500 mm road costs far more than two of 250 mm; roads that may not share pay for every mm they run
+# close and parallel, roads that may share earn a little where they align (they will become one)
+COST = dict(cross=2.0, length=.003, fork=.4, through=1.0, radius=.01, region=.02, sub=1.0, overlap=.03, obstacle=.15,
+            parallel=.005, together=.002)
+LONG = 600.0   # mm: a road this long costs twice its length
+NEAR = 40.0    # mm: how close counts as side by side
 
 
 # ───────────────────────── geometry ─────────────────────────
@@ -33,7 +40,7 @@ class Skeleton:
     Points are the towns (sorted by name), then the crossroads, then the
     landmarks reached by road; the first two groups move, landmarks are fixed."""
 
-    def __init__(self, pk, g):
+    def __init__(self, pk, g, full=None):
         self.names = sorted(pk)
         self.cross = sorted(n for n in g if n.startswith("X:"))
         self.kings = sorted({b[2:] for _, b in g.edges() if b.startswith("K:")})
@@ -55,8 +62,26 @@ class Skeleton:
         self.w = np.array([.5 if e[2] else 1. for e in edges])   # a footpath weighs half a road
         ids = np.stack([self.a, self.b], 1)
         self.share = (ids[:, None, :, None] == ids[None, :, None, :]).any((2, 3))   # pairs with a common end
+        # pairs that may share a stretch of road (see roads.Network.compatible): side by side, they become one
+        full = full if full is not None else g
+        fw = full.graph.get("weak", set())
+        hardg = nx.DiGraph(e for e in full.edges() if e not in fw)
+        hardg.add_nodes_from(full)
+        dany = {n: nx.descendants(full, n) for n in full}
+        dhard = {n: nx.descendants(hardg, n) for n in full}
+        E = len(edges)
+        names = self.names + self.cross + ["K:" + k for k in self.kings]
+        self.compat = np.zeros((E, E), bool)
+        for i, (a1, b1, w1) in enumerate(edges):
+            for j, (a2, b2, w2) in enumerate(edges):
+                s1, d1, s2, d2 = names[a1], names[b1], names[a2], names[b2]
+                dep = dhard if not (w1 or w2) else dany
+                self.compat[i, j] = i != j and s1 != d2 and s2 != d1 and (d1 == d2 or d2 in dep.get(s1, ())) and (d1 == d2 or d1 in dep.get(s2, ()))
+        self.pw = (self.w[:, None] * self.w[None, :] * np.where(self.compat, -COST["together"], COST["parallel"])
+                   * ~(self.share & ~self.compat)).astype(np.float32)
         # what a crossing weighs: a footpath is a thin dotted line, crossing one is less of a blot
-        self.xw = (self.w[:, None] * self.w[None, :] * ~self.share).astype(np.float32)
+        # two roads that may share need not cross where their straight lines do: the routed roads join and part instead
+        self.xw = (self.w[:, None] * self.w[None, :] * ~self.share * np.where(self.compat, .15, 1.)).astype(np.float32)
         # roads at one town that would run on top of each other: two roads out of it, or one in and one
         # out (roads into it merge, that is fine). At a crossroads in and out must be on opposite sides.
         # Rows of (town, far end of one road, far end of the other, largest cosine of the angle allowed).
@@ -70,6 +95,63 @@ class Skeleton:
                         fork.append((v, far(e1), far(e2), .1 if v >= self.n and in1 != in2 else .77))
         self.fork = np.array(fork).reshape(-1, 4)
         self.neigh = [np.array(sorted({self.idx[x] for x in list(g.successors(c)) + list(g.predecessors(c))}), int) for c in self.cross]
+
+
+# ───────────────────────── trunks ─────────────────────────
+
+def crossroads(g, full, max_fan=3):
+    """A stand-in for trunks in the layout search, where roads are straight lines.
+    Bundle roads through crossroads. Returns the road graph: g with nodes
+    "X:1", "X:2", ... added, each standing for a set S of towns that all depend
+    on every town of a set D (directly, or through hard dependencies); the roads
+    S×D are replaced by S -> X and X -> D. Greedy, largest saving of roads first."""
+    weak = set(g.graph.get("weak", ()))
+    reach = {n: nx.descendants(full, n) for n in full}
+    hard0 = nx.DiGraph(e for e in full.edges() if e not in full.graph.get("weak", ()))
+    hard0.add_nodes_from(full)
+    leads = {n: nx.descendants(hard0, n) | set(full.successors(n)) for n in full}
+    r = g.copy()
+    towns = sorted(n for n in g if not n.startswith("K:"))
+    made = 0
+    while True:
+        best = None
+        dests = [d for d in towns if r.in_degree(d) >= 2]
+        for size in range(2, max_fan + 1):
+            for D in itertools.combinations(dests, size):
+                if any(a in reach[b] for a, b in itertools.permutations(D, 2)):
+                    continue   # one of them already leads to the other
+                S = [s for s in towns if s not in D and all(d in leads[s] for d in D) and any(r.has_edge(s, d) for d in D)]
+                if len(S) < 2 or any(sum(r.has_edge(s, d) for s in S) < 2 for d in D):
+                    continue
+                saved = sum(r.has_edge(s, d) for s in S for d in D) - len(S) - len(D)
+                key = (saved, -size, len(S))
+                if saved >= 1 and (best is None or key > best[0]):
+                    best = (key, S, D)
+        if best is None:
+            break
+        made += 1
+        x, (_, S, D) = f"X:{made}", best
+        for s in S:
+            old = [(s, d) for d in D if r.has_edge(s, d)]
+            r.add_edge(s, x)
+            if all(e in weak for e in old):
+                weak.add((s, x))
+            r.remove_edges_from(old)
+        for d in D:
+            r.add_edge(x, d)
+        reach[x] = set(D).union(*(reach[d] for d in D))
+        for s in r:
+            if s != x and (s in S or reach.get(s, set()) & set(S)):
+                reach[s] = reach[s] | {x}
+        # a road to the crossroads is itself implied if another route leads there
+        hard = nx.DiGraph(e for e in r.edges() if e not in weak)
+        for s in S:
+            via = hard if (s, x) not in weak else r
+            if any(c != x and via.has_node(c) and nx.has_path(via, c, x) for c in list(via.successors(s)) if via.has_node(s)):
+                r.remove_edge(s, x)
+    r.graph["weak"] = {e for e in weak if r.has_edge(*e)}
+    return r
+
 
 
 # ───────────────────────── annealing ─────────────────────────
@@ -135,6 +217,19 @@ def arrange(sk, anchors, kat, boxes, bounds, rng, iters, fixed=None, start=None,
         h &= (vx * (ay - cy_) - vy * (ax - cx_)) * (vx * (by - cy_) - vy * (bx - cx_)) < 0
         return h * sk.xw[es]
 
+    def side(es, ax, ay, bx, by, L):
+        """Roads es against every road: close, parallel running, priced by sk.pw."""
+        cx_, cy_, dx_, dy_ = Y[:, None, sk.a, 0], Y[:, None, sk.a, 1], Y[:, None, sk.b, 0], Y[:, None, sk.b, 1]
+        ux, uy = (bx - ax)[..., None], (by - ay)[..., None]
+        vx, vy = dx_ - cx_, dy_ - cy_
+        Lu, Lv = L[..., None], np.hypot(vx, vy)
+        cos2 = (ux * vx + uy * vy) ** 2 / np.maximum(Lu * Lu * Lv * Lv, 1e-6)
+        close = 0
+        for t in (.2, .5, .8):   # how near the other road runs to this one, sampled along it
+            d = seg_dist(cx_ + t * vx, cy_ + t * vy, ax[..., None], ay[..., None], bx[..., None], by[..., None])
+            close = close + np.clip(1 - d / NEAR, 0, None) / 3
+        return (sk.pw[es] * cos2 * close * np.minimum(Lu, Lv)).sum((1, 2))
+
     fv, f1, f2 = (sk.fork[:, j].astype(int) for j in range(3))
     fc = f32(sk.fork[:, 3])
     fork_of = [np.where((fv == i) | (f1 == i) | (f2 == i))[0] for i in range(m)]
@@ -159,7 +254,9 @@ def arrange(sk, anchors, kat, boxes, bounds, rng, iters, fixed=None, start=None,
         es = inc[i]
         x = COST["cross"] * hits(es).sum((1, 2))
         ax, ay, bx, by = Y[:, sk.a[es], 0], Y[:, sk.a[es], 1], Y[:, sk.b[es], 0], Y[:, sk.b[es], 1]      # B,k
-        c = x + COST["length"] * (np.hypot(ax - bx, ay - by) * w[es]).sum(1)
+        L = np.hypot(ax - bx, ay - by)
+        c = x + COST["length"] * (L * (1 + L / LONG) * w[es]).sum(1)
+        c += side(es, ax, ay, bx, by, L)
         k = fork_of[i]   # roads out of one town too close in direction to tell apart
         ux, uy, vx, vy = Y[:, f1[k], 0] - Y[:, fv[k], 0], Y[:, f1[k], 1] - Y[:, fv[k], 1], Y[:, f2[k], 0] - Y[:, fv[k], 0], Y[:, f2[k], 1] - Y[:, fv[k], 1]
         cos = (ux * vx + uy * vy) / np.maximum(np.hypot(ux, uy) * np.hypot(vx, vy), 1e-6)
