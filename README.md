@@ -2,8 +2,8 @@
 
 An RPG-style A0 poster map of the ExaNauts / MadSuite / MadNLP software
 ecosystem: packages are towns, dependencies are roads, domains are regions,
-and the wider Julia world (JuMP, JuliaSmoothOptimizers, JuliaGPU, ...) sits at
-the edges as foreign kingdoms.
+and the wider Julia world (JuMP, JuliaSmoothOptimizers, JuliaGPU, ...) lies
+across the sea, shown as banners on the towns that build on it.
 
 ## How it works
 
@@ -13,6 +13,8 @@ the edges as foreign kingdoms.
 | `data/inventory.json` | `tools/crawl.py` | Every Julia package found in the sources, with repo metadata and deps |
 | `tools/check.py` | | Lists crawled packages that `ecosystem.yaml` does not curate yet |
 | `tools/render.py` | | Lays out and draws the poster: `build/map.svg`, `map.pdf`, `map.png`, `layout.json` |
+| `tools/crossings.py` | | The layout search: town positions with few road crossings |
+| `tools/roads.py` | | The road model and router |
 | `fonts/` | | IM FELL English and Cinzel Decorative (SIL OFL); install them before rendering |
 
 ```sh
@@ -23,21 +25,71 @@ cp fonts/*.ttf ~/.fonts/ && fc-cache -f   # once
 python tools/render.py     # A0 poster in build/
 ```
 
-The layout minimizes road crossings in two levels (`tools/crossings.py`): an
-exact search over which slot each region and outside ecosystem gets, then
-simulated annealing over town positions (crossings, label overlap, territory,
-road length, subregion cohesion) from a few force-layout seeds, then a small
-nudge that pulls apart town labels still touching. `--iters 0 --no-slots`
-skips it. The render pins Python's hash seed, so the same data always gives
-the same map.
-Roads are a network rather than one line per dependency: in each region the
-towns, border gates and harbor are joined by a minimum spanning tree (plus a
-direct road where the tree would force a long detour), regions connect through
-one gate per neighbouring pair, and every dependency is routed over that network.
-A road's class and width come from the traffic it carries. The tree is planar,
-so roads do not cross; the render prints how many crossings were drawn (0). To fix a town or region in place, give it `at: [x, y]` (millimetres
-from the top-left corner) in `ecosystem.yaml`; `build/layout.json` has the
-current positions to copy from.
+## Roads
+
+The map keeps one promise: **you can travel from town A to town B along the
+roads, always onward and never doubling back at a junction, exactly when A
+depends on B.** No road passes through a town it does not serve, so a route
+never suggests a dependency that is not there.
+
+`tools/render.py` and `tools/roads.py` get there in four steps:
+
+1. **Only direct dependencies.** A dependency that another route already
+   implies is left out (A needs B, B needs C: no road from A to C). A hard
+   dependency is only dropped for a route of hard ones.
+2. **Crossroads.** When several towns all depend on the same two or three
+   towns, their roads meet at a signposted crossroads and fan out from there,
+   instead of every pair getting its own road.
+3. **Roads merge toward their destination.** All roads to one town form a
+   tree, like tributaries of a river: a road may join another one going to the
+   same place, and widens with what it carries (three or more make a cobbled
+   King's road). That is the only kind of junction, so following a road
+   onward always leads to something its start depends on.
+4. **Bridges where roads must cross.** The dependency graph is not planar, so
+   some roads cross. They cross on a bridge and do not meet.
+
+Optional dependencies (weak deps, extensions) are dotted footpaths. Outside
+ecosystems are not reached by road: a town flies the banner of each one it
+builds on (hollow when optional), and the harbor of that ecosystem flies the
+same colour. A landmark such as Mount Doom of Enzyme is on land and keeps its
+road.
+
+The roads are routed over a 2.5 mm grid of the finished land (A*): they keep
+off the sea and out of other towns' icons and labels, pay for touching a road
+to elsewhere, and are then pulled taut and rounded.
+
+Why it is done this way, what was tried and which knobs to turn is in
+[docs/roads-design.md](docs/roads-design.md).
+
+## Layout
+
+Where the towns stand decides how many bridges are needed, so the layout is
+searched for (`tools/crossings.py`) on the roads' straight-line skeleton:
+
+- every assignment of regions to the six anchor slots is annealed side by
+  side in one numpy batch, the weaker ones dropped in rounds;
+- the best six are annealed again from eight starts each, with the towns'
+  footprints (icon, label and note) growing to full size. Moves shift one
+  town or swap two towns of a region. The cost counts crossings, roads through
+  a town's footprint, overlapping labels, towns outside their region or
+  subregion, roads leaving a town in nearly the same direction, and length;
+- the search only sees straight lines, so the best `--tries` layouts
+  (default 12) are routed for real, and the one with the fewest bridges is
+  drawn.
+
+Subregions are kept together and on the outer side of their region, so each
+reaches the coast or a border and none is an enclave.
+
+The whole run takes about four minutes. `--iters` and `--tries` set the
+effort, and `--layout build/layout.json` redraws with the positions of an
+earlier run without searching.
+The render pins Python's hash seed, so the same data always gives the same
+map. It ends by printing the number of bridges, footpath crossings and roads
+through a town they do not serve (which should be 0).
+
+To fix a town or region in place, give it `at: [x, y]` (millimetres from the
+top-left corner) in `ecosystem.yaml`; `build/layout.json` has the current
+positions to copy from.
 
 To add a package from outside the orgs, list its repo under `sources.repos`.
 To add a package to the map, give it a `region` and `kind` under `packages`.

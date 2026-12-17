@@ -64,6 +64,7 @@ subregions:
 # to their current successor.
 aliases:
   MadNLPGPU: CuMadNLP
+  cuMadNLP: CuMadNLP
   MadNLPHSL: MadCoreHSL
 
 # Packages outside the orgs that appear on the map's edges as foreign kingdoms.
