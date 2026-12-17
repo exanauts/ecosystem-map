@@ -829,6 +829,9 @@ def render(cfg, pk, g, full, pos, rat, W, H, seed=7):
     for r, (x, y) in rat.items():
         lw = max(measure(cfg["regions"][r]["label"].upper(), 13, "deco", 2.5), measure(cfg["regions"][r].get("blurb", ""), 7, "it")) / 2
         label_boxes.append((x - lw, y - 13, x + lw, y + 12))
+    # region and subregion names written over a town: counted, so the layout that avoids it wins
+    hit = lambda a, b: a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+    STATS["names"] = sum(any(hit(lb, tb) for tb in town_boxes(pk[n], *pos[n])) for n in pos for lb in label_boxes)
     # harbors for the outside ecosystems towns fly the banner of; a landmark stands on its own headland
     kh = kingdom_harbors({k for p in pk.values() for k, _ in p["banners"]}, kat, cont, keep)
     marks = {b[2:] for _, b in g.edges() if b.startswith("K:")}
@@ -1353,9 +1356,9 @@ def main():
                 print(f"  candidate dropped: {e}")
                 continue
             m = STATS["metrics"]
-            score = (STATS["crossings"] + .5 * STATS["path_crossings"] + 5 * STATS["trespass"]
+            score = (STATS["crossings"] + .5 * STATS["path_crossings"] + 5 * STATS["trespass"] + 4 * STATS["names"]
                      + 40 * m["side14"] + 15 * m["side32"] + 10 * m["straight"] + max(m["longest"] - 350, 0) / 50)
-            print(f"  candidate {score:.1f}: {STATS['crossings']} bridges, {STATS['path_crossings']} footpath crossings, {STATS['trespass']} through towns; {metrics.report(m)}")
+            print(f"  candidate {score:.1f}: {STATS['crossings']} bridges, {STATS['path_crossings']} footpath crossings, {STATS['trespass']} through towns, {STATS['names']} names over towns; {metrics.report(m)}")
             if best is None or score < best[0]:
                 best = (score, svg, pos, rat, kpos, dict(STATS))
         if best is None:

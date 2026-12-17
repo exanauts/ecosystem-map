@@ -137,8 +137,9 @@ straight lines between towns and only the twelve finalists are routed.
   K(7,2) block of towns that need MadNLP and CuMadNLP drew a dense mesh of
   crossing straight lines and the search optimised the wrong thing.
 - **Finalists are judged on the routed result** by every measure: bridges,
-  footpath crossings, roads through towns, side-by-side running within 14 and
-  32 mm, ruler-straight length and the longest single road.
+  footpath crossings, roads through towns, region or subregion names written
+  over a town, side-by-side running within 14 and 32 mm, ruler-straight length
+  and the longest single road.
 - **Subregions** must sit off the middle of their region with no other town
   of the region beyond them, or the ruins marsh ends up an enclave.
 
@@ -151,26 +152,26 @@ do not count there.
 
 | Measure | Main, before | Main, now | HPC4EI, before | HPC4EI, now |
 |---|---|---|---|---|
-| Bridges | 6 | MAIN_B | 10 | HPC_B |
-| Side by side within 14 mm | 20% | MAIN_14 | 21% | HPC_14 |
-| Side by side within 32 mm | 43% | MAIN_32 | 37% | HPC_32 |
-| Ruler-straight (bend radius over 300 mm) | 47% | MAIN_S | 44% | HPC_S |
-| Median detour over the straight line | 6% | MAIN_D | 12% | HPC_D |
-| Longest stretch carrying one dependency | 568 mm | MAIN_L | 522 mm | HPC_L |
+| Bridges | 6 | 4 | 10 | 8 |
+| Side by side within 14 mm | 20% | 1% | 21% | 6% |
+| Side by side within 32 mm | 43% | 28% | 37% | 28% |
+| Ruler-straight (bend radius over 300 mm) | 47% | 17% | 44% | 18% |
+| Median detour over the straight line | 6% | 25% | 12% | 27% |
+| Longest stretch carrying one dependency | 568 mm | 315 mm | 522 mm | 556 mm |
 | False or missing routes | not checked | 0 | not checked | 0 |
 
 "Before" is the second version, re-measured with the same code.
 
 What did not reach the review's targets, and why:
 
-- **Median detour** is above the 8 to 15% target. Sharing is the cause, not
+- **Median detour** (25% and 27%) is above the 8 to 15% target. Sharing is the cause, not
   the land: on flat land with no spacing it is still 22%, because a traveller
   takes up to 1/`MERGE` longer to ride a trunk. That is the price of shared
   roads; raise `MERGE` toward 0.75 to trade trunks for directness.
-- **Within 32 mm** stays near a quarter to a third. About half of it is roads
+- **Within 32 mm** stays near 28% (target under 10%). About half of it is roads
   that may share but run 15 to 30 mm apart without joining; the rest is
   unrelated roads squeezed between towns that stand close together.
-- **HPC4EI** keeps more bridges than the main map: ShiftedKKT sits in linear
+- **HPC4EI** keeps more bridges and more side-by-side running than the main map: ShiftedKKT sits in linear
   algebra and its one user in the Frontier, and the two private process models
   add six roads into the busiest towns.
 
@@ -211,7 +212,7 @@ What did not reach the review's targets, and why:
 | `tools/crossings.py` | `COST`, `LONG`, `NEAR` | Weights of the layout cost. |
 | | `SWAP` | Share of moves that swap two towns. |
 | `tools/render.py` | `PICK` | Extra weight on crossings when choosing which layouts to route. |
-| `ecosystem.yaml` | `layout_seed` | Re-rolls the search. Bridges move by several with it. |
+| `ecosystem.yaml` | `layout_seed` | Re-rolls the search. Bridges move by several with it: HPC4EI had 16 with seed 1 and uses 3. |
 
 ## If it gets messy again
 

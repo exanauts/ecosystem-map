@@ -6,6 +6,9 @@
 # for hand-entered packages unless an `activity` snapshot is given.
 extends: ../ecosystem.yaml
 
+# the layout search is a lottery of its random stream; seed 1 gave 16 bridges, 3 gives 8
+layout_seed: 3
+
 sources:
   manual:
     ExaProcessModels:
