@@ -58,6 +58,9 @@ The roads are routed over a 2.5 mm grid of the finished land (A*): they keep
 off the sea and out of other towns' icons and labels, pay for touching a road
 to elsewhere, and are then pulled taut and rounded.
 
+Why it is done this way, what was tried and which knobs to turn is in
+[docs/roads-design.md](docs/roads-design.md).
+
 ## Layout
 
 Where the towns stand decides how many bridges are needed, so the layout is
