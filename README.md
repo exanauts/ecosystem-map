@@ -14,7 +14,8 @@ across the sea, shown as banners on the towns that build on it.
 | `tools/check.py` | | Lists crawled packages that `ecosystem.yaml` does not curate yet |
 | `tools/render.py` | | Lays out and draws the poster: `build/map.svg`, `map.pdf`, `map.png`, `layout.json` |
 | `tools/crossings.py` | | The layout search: town positions with few road crossings |
-| `tools/roads.py` | | The road model and router |
+| `tools/roads.py` | | The road model: grows the network, checks the promise |
+| `tools/metrics.py` | | Measures of the drawn roads, printed on every render |
 | `fonts/` | | IM FELL English and Cinzel Decorative (SIL OFL); install them before rendering |
 
 ```sh
@@ -37,16 +38,21 @@ never suggests a dependency that is not there.
 1. **Only direct dependencies.** A dependency that another route already
    implies is left out (A needs B, B needs C: no road from A to C). A hard
    dependency is only dropped for a route of hard ones.
-2. **Crossroads.** When several towns all depend on the same two or three
-   towns, their roads meet at a signposted crossroads and fan out from there,
-   instead of every pair getting its own road.
-3. **Roads merge toward their destination.** All roads to one town form a
-   tree, like tributaries of a river: a road may join another one going to the
-   same place, and widens with what it carries (three or more make a cobbled
-   King's road). That is the only kind of junction, so following a road
-   onward always leads to something its start depends on.
-4. **Bridges where roads must cross.** The dependency graph is not planar, so
-   some roads cross. They cross on a bridge and do not meet.
+2. **One sharing rule.** A stretch of road may carry several dependencies
+   when every town that can reach the stretch depends on every town it leads
+   to. So roads to one town join on the way, a town's roads to several places
+   leave as one road and fork later, an optional dependency rides a road and
+   leaves it as a footpath for the last leg, and towns that share
+   dependencies share a trunk. A road widens with what it carries (three or
+   more make a cobbled King's road), and a fork in open country has a signpost.
+3. **Roads are grown, not laid.** Every dependency is a traveller, routed
+   again and again over the land: a road it may share is cheap to walk on, one
+   it may not share is dear to walk beside (the more so the closer and the more
+   parallel) and cheap to cross squarely. Where two roads must cross they do so
+   on a bridge.
+4. **The promise is checked.** The drawn network is walked from every town
+   and compared with the dependency data; a false or missing route stops the
+   render.
 
 Optional dependencies (weak deps, extensions) are dotted footpaths. Outside
 ecosystems are not reached by road: a town flies the banner of each one it
@@ -54,9 +60,16 @@ builds on (hollow when optional), and the harbor of that ecosystem flies the
 same colour. A landmark such as Mount Doom of Enzyme is on land and keeps its
 road.
 
-The roads are routed over a 2.5 mm grid of the finished land (A*): they keep
-off the sea and out of other towns' icons and labels, pay for touching a road
-to elsewhere, and are then pulled taut and rounded.
+The land is made for the roads after the layout: hills and woods in each
+region's character fill the open fields, the land is low along the straight
+lines between towns that depend on each other, a ridge rises between roads
+that may not share, and rivers run from the high ground to the sea. Roads are
+routed over it on a 2.5 mm grid (A*), keep off the sea and out of other towns'
+icons and labels, and are drawn as walked, smoothed. Mountains, hills and
+trees are drawn from the same relief. The render prints how organic the
+result is (`tools/metrics.py`): road length with a parallel neighbour,
+ruler-straight length, detours and the longest single road.
+See [docs/roads-design.md](docs/roads-design.md) for the reasoning.
 
 Why it is done this way, what was tried and which knobs to turn is in
 [docs/roads-design.md](docs/roads-design.md).
